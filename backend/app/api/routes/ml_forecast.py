@@ -805,6 +805,21 @@ def get_demand_center(
         KitchenProfile.is_approved == True
     ).all()
 
+    # Lazily geocode approved kitchens missing coordinates via OpenStreetMap Nominatim and persist
+    from backend.app.services.geocoding_service import GeocodingService
+    coords_updated = False
+    for k in db_approved_kitchens:
+        if k.latitude is None or k.longitude is None:
+            resolved = GeocodingService.geocode_address(
+                address=k.address,
+                city=k.city,
+                state=getattr(k, "state", None),
+                postal_code=getattr(k, "postal_code", None),
+            )
+            if resolved:
+                k.latitude, k.longitude = resolved
+                coords_updated = True
+
     # 2. Query real production orders strictly within the requested timeframe
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     excluded_statuses = [
@@ -910,15 +925,24 @@ def get_demand_center(
             order_dates.append(o.created_at)
 
         # Geographic demand represents customer delivery locations.
-        # Orders without delivery addresses are excluded to prevent conflating kitchen hub locations with customer demand.
+        # Support live Address FK or preserved delivery_address_snapshot JSON + order coordinates.
         addr = o.delivery_address
-        if not addr:
+        snap = {}
+        if not addr and o.delivery_address_snapshot:
+            try:
+                snap = json.loads(o.delivery_address_snapshot) or {}
+            except Exception:
+                snap = {}
+
+        if not addr and not snap:
             continue
 
-        raw_city = (addr.city or "").strip()
-        raw_postal = (addr.postal_code or "").strip()
+        raw_line1 = ((addr.address_line1 if addr else snap.get("address_line1")) or "").strip()
+        raw_city = ((addr.city if addr else snap.get("city")) or "").strip()
+        raw_state = ((addr.state if addr else snap.get("state")) or "").strip()
+        raw_postal = ((addr.postal_code if addr else snap.get("postal_code")) or "").strip()
 
-        if not raw_city and not raw_postal:
+        if not raw_city and not raw_postal and not raw_line1:
             continue
 
         # Normalize city naming / casing and common abbreviations
@@ -929,11 +953,35 @@ def get_demand_center(
             clean_city = "Bengaluru"
 
         postal_code = raw_postal
-        display_city = clean_city or "Unspecified Location"
+        display_city = clean_city or raw_line1 or "Unspecified Location"
         area_key = f"{display_city} — {postal_code}" if postal_code else display_city
 
-        base_lat = float(addr.latitude) if addr.latitude is not None else None
-        base_lng = float(addr.longitude) if addr.longitude is not None else None
+        base_lat = (
+            float(o.delivery_latitude) if o.delivery_latitude is not None
+            else (float(addr.latitude) if addr and addr.latitude is not None
+                  else (float(snap["latitude"]) if snap.get("latitude") is not None else None))
+        )
+        base_lng = (
+            float(o.delivery_longitude) if o.delivery_longitude is not None
+            else (float(addr.longitude) if addr and addr.longitude is not None
+                  else (float(snap["longitude"]) if snap.get("longitude") is not None else None))
+        )
+
+        if (base_lat is None or base_lng is None) and (raw_line1 or clean_city or postal_code):
+            resolved = GeocodingService.geocode_address(
+                address=raw_line1,
+                city=clean_city or raw_city,
+                state=raw_state,
+                postal_code=postal_code,
+            )
+            if resolved:
+                base_lat, base_lng = resolved
+                if o.delivery_latitude is None:
+                    o.delivery_latitude, o.delivery_longitude = resolved
+                    coords_updated = True
+                if addr and (addr.latitude is None or addr.longitude is None):
+                    addr.latitude, addr.longitude = resolved
+                    coords_updated = True
 
         if area_key not in area_buckets:
             area_buckets[area_key] = {
@@ -957,6 +1005,12 @@ def get_demand_center(
         if bucket["latitude"] is None and base_lat is not None:
             bucket["latitude"] = base_lat
             bucket["longitude"] = base_lng
+
+    if coords_updated:
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
 
     MIN_RECOMMENDATION_ORDERS = 5
     MIN_RECOMMENDATION_CUSTOMERS = 3

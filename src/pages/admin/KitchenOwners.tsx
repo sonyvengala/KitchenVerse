@@ -19,8 +19,14 @@ import {
 } from '../../components/admin/AdminComponents';
 import { CheckCircle2, XCircle, Eye, X, Store, AlertCircle, Trash2, ShieldAlert, ShieldCheck, FileText, AlertTriangle, ExternalLink, Sparkles, Filter, RefreshCw, FileCheck } from 'lucide-react';
 import { LicenseStatusBadge } from '../../components/license/LicenseStatusBadge';
+import {
+  LicenseDocumentPreviewModal,
+  PreviewDocumentState,
+  fetchAuthenticatedLicenseDocument,
+} from '../../components/license/LicenseDocumentPreviewModal';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useRealtime } from '../../context/RealtimeContext';
+import { useToast } from '../../context/ToastContext';
 
 export const PROTECTED_OWNER_EMAILS = new Set<string>();
 
@@ -34,7 +40,30 @@ export const isOwnerProtected = (owner: any): boolean => {
 };
 
 export default function AdminKitchenOwners() {
+  const { showToast } = useToast();
   const [owners, setOwners] = useState<any[]>([]);
+  const [previewDoc, setPreviewDoc] = useState<PreviewDocumentState | null>(null);
+  const [loadingDocId, setLoadingDocId] = useState<string | null>(null);
+
+  const handleViewLicenseDoc = async (docId: string | number, filename?: string) => {
+    const idStr = String(docId);
+    try {
+      setLoadingDocId(idStr);
+      const fetched = await fetchAuthenticatedLicenseDocument(idStr, filename);
+      setPreviewDoc(fetched);
+    } catch (err: any) {
+      showToast(err?.detail || 'Failed to load license document.', 'error');
+    } finally {
+      setLoadingDocId(null);
+    }
+  };
+
+  const handleClosePreview = () => {
+    if (previewDoc?.objectUrl) {
+      URL.revokeObjectURL(previewDoc.objectUrl);
+    }
+    setPreviewDoc(null);
+  };
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1081,15 +1110,22 @@ export default function AdminKitchenOwners() {
                             {selectedOwner.license.documents[0].original_filename} (v{selectedOwner.license.documents[0].version})
                           </span>
                         </div>
-                        <a
-                          href={`/api/v1/kitchen/license/document/${selectedOwner.license.documents[0].id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-gray-200 rounded-lg text-[11px] font-bold text-emerald-800 hover:bg-emerald-50 transition"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleViewLicenseDoc(
+                              selectedOwner.license.documents[0].id,
+                              selectedOwner.license.documents[0].original_filename
+                            )
+                          }
+                          disabled={loadingDocId === String(selectedOwner.license.documents[0].id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-gray-200 rounded-lg text-[11px] font-bold text-emerald-800 hover:bg-emerald-50 transition disabled:opacity-60"
                         >
-                          <span>View Doc</span>
+                          <span>
+                            {loadingDocId === String(selectedOwner.license.documents[0].id) ? 'Opening...' : 'View Doc'}
+                          </span>
                           <ExternalLink className="w-3 h-3" />
-                        </a>
+                        </button>
                       </div>
                     )}
 
@@ -1441,16 +1477,16 @@ export default function AdminKitchenOwners() {
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <a
-                          href={`/api/v1/kitchen/license/document/${doc.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 rounded-lg text-xs font-bold transition border border-emerald-200"
+                        <button
+                          type="button"
+                          onClick={() => handleViewLicenseDoc(doc.id, doc.original_filename)}
+                          disabled={loadingDocId === String(doc.id)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 rounded-lg text-xs font-bold transition border border-emerald-200 disabled:opacity-60"
                         >
                           <Eye className="w-3.5 h-3.5" />
-                          <span>View Document</span>
+                          <span>{loadingDocId === String(doc.id) ? 'Opening...' : 'View Document'}</span>
                           <ExternalLink className="w-3 h-3 ml-0.5" />
-                        </a>
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -1468,16 +1504,25 @@ export default function AdminKitchenOwners() {
                       </div>
                     </div>
                   </div>
-                  <a
-                    href={`/api/v1/kitchen/license/document/${inspectLicenseKitchen.license.active_document.id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 rounded-lg text-xs font-bold transition border border-emerald-200"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleViewLicenseDoc(
+                        inspectLicenseKitchen.license.active_document.id,
+                        inspectLicenseKitchen.license.active_document.original_filename
+                      )
+                    }
+                    disabled={loadingDocId === String(inspectLicenseKitchen.license.active_document.id)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 rounded-lg text-xs font-bold transition border border-emerald-200 disabled:opacity-60"
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    <span>View Document</span>
+                    <span>
+                      {loadingDocId === String(inspectLicenseKitchen.license.active_document.id)
+                        ? 'Opening...'
+                        : 'View Document'}
+                    </span>
                     <ExternalLink className="w-3 h-3 ml-0.5" />
-                  </a>
+                  </button>
                 </div>
               ) : (
                 <p className="text-xs text-gray-500 italic p-3 bg-gray-50 rounded-xl">
@@ -1552,6 +1597,8 @@ export default function AdminKitchenOwners() {
           </div>
         </div>
       )}
+
+      <LicenseDocumentPreviewModal doc={previewDoc} onClose={handleClosePreview} />
     </div>
   );
 }

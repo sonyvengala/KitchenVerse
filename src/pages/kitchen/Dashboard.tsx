@@ -6,6 +6,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import kitchenApi, { KitchenDashboardStats } from '../../services/kitchenApi';
+import { useToast } from '../../context/ToastContext';
 import {
   ShoppingBag,
   TrendingUp,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 
 export default function KitchenDashboard() {
+  const { showToast } = useToast();
   const [stats, setStats] = useState<KitchenDashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export default function KitchenDashboard() {
       await kitchenApi.updateSettings({ is_open: newStatus });
       setStats({ ...stats, is_open: newStatus });
     } catch (err: any) {
-      alert(err?.detail || 'Failed to update kitchen status');
+      showToast(err?.detail || 'Failed to update kitchen status', 'error');
     } finally {
       setToggling(false);
     }

@@ -464,7 +464,7 @@ export const adminApi = {
     if (params?.start_date) queryParams.append('start_date', params.start_date);
     if (params?.end_date) queryParams.append('end_date', params.end_date);
     const qs = queryParams.toString();
-    return apiClient.get(`/admin/dashboard${qs ? `?${qs}` : ''}`);
+    return apiClient.get(`/api/v1/admin/dashboard${qs ? `?${qs}` : ''}`);
   },
 
   // Users
@@ -485,19 +485,19 @@ export const adminApi = {
     if (params?.verified !== undefined) queryParams.append('verified', params.verified.toString());
     
     const query = queryParams.toString();
-    return apiClient.get(`/admin/users${query ? `?${query}` : ''}`);
+    return apiClient.get(`/api/v1/admin/users${query ? `?${query}` : ''}`);
   },
 
   getUser: async (userId: string): Promise<any> => {
-    return apiClient.get(`/admin/users/${userId}`);
+    return apiClient.get(`/api/v1/admin/users/${userId}`);
   },
 
   updateUserStatus: async (userId: string, status: string): Promise<any> => {
-    return apiClient.patch(`/admin/users/${userId}/status`, { status });
+    return apiClient.patch(`/api/v1/admin/users/${userId}/status`, { status });
   },
 
   deleteUser: async (userId: string): Promise<{ success: boolean; action: string; message: string }> => {
-    return apiClient.delete(`/admin/users/${userId}`);
+    return apiClient.delete(`/api/v1/admin/users/${userId}`);
   },
 
   // Kitchens
@@ -512,19 +512,19 @@ export const adminApi = {
     if (params?.search) queryParams.append('search', params.search);
     
     const query = queryParams.toString();
-    return apiClient.get(`/admin/kitchens${query ? `?${query}` : ''}`);
+    return apiClient.get(`/api/v1/admin/kitchens${query ? `?${query}` : ''}`);
   },
 
   approveKitchen: async (kitchenId: string): Promise<any> => {
-    return apiClient.post(`/admin/kitchens/${kitchenId}/approve`, {});
+    return apiClient.post(`/api/v1/admin/kitchens/${kitchenId}/approve`, {});
   },
 
   rejectKitchen: async (kitchenId: string, reason?: string): Promise<any> => {
-    return apiClient.post(`/admin/kitchens/${kitchenId}/reject`, { reason });
+    return apiClient.post(`/api/v1/admin/kitchens/${kitchenId}/reject`, { reason });
   },
 
   suspendKitchen: async (kitchenId: string): Promise<any> => {
-    return apiClient.post(`/admin/kitchens/${kitchenId}/suspend`, {});
+    return apiClient.post(`/api/v1/admin/kitchens/${kitchenId}/suspend`, {});
   },
 
   // Kitchen Owners
@@ -541,7 +541,7 @@ export const adminApi = {
     if (params?.status) queryParams.append('status', params.status);
     
     const query = queryParams.toString();
-    return apiClient.get(`/admin/kitchen-owners${query ? `?${query}` : ''}`);
+    return apiClient.get(`/api/v1/admin/kitchen-owners${query ? `?${query}` : ''}`);
   },
 
   getPendingKitchenOwners: async (params?: {
@@ -555,19 +555,19 @@ export const adminApi = {
     if (params?.search) queryParams.append('search', params.search);
     
     const query = queryParams.toString();
-    return apiClient.get(`/admin/kitchen-owners/pending${query ? `?${query}` : ''}`);
+    return apiClient.get(`/api/v1/admin/kitchen-owners/pending${query ? `?${query}` : ''}`);
   },
 
   approveKitchenOwner: async (kitchenId: string): Promise<any> => {
-    return apiClient.post(`/admin/kitchen-owners/${kitchenId}/approve`, {});
+    return apiClient.post(`/api/v1/admin/kitchen-owners/${kitchenId}/approve`, {});
   },
 
   rejectKitchenOwner: async (kitchenId: string, reason?: string): Promise<any> => {
-    return apiClient.post(`/admin/kitchen-owners/${kitchenId}/reject`, { reason });
+    return apiClient.post(`/api/v1/admin/kitchen-owners/${kitchenId}/reject`, { reason });
   },
 
   removeKitchenOwner: async (kitchenId: string): Promise<{ success: boolean; action: string; message: string }> => {
-    return apiClient.delete(`/admin/kitchen-owners/${kitchenId}`);
+    return apiClient.delete(`/api/v1/admin/kitchen-owners/${kitchenId}`);
   },
 
   batchRemoveKitchenOwners: async (kitchenIds: string[]): Promise<{
@@ -578,32 +578,36 @@ export const adminApi = {
     errors?: string[];
     message: string;
   }> => {
-    return apiClient.post('/admin/kitchen-owners/batch-remove', { kitchen_ids: kitchenIds });
+    return apiClient.post('/api/v1/admin/kitchen-owners/batch-remove', { kitchen_ids: kitchenIds });
   },
 
   // FSSAI License Management
   getKitchenLicense: async (kitchenId: string): Promise<any> => {
-    return apiClient.get(`/admin/kitchens/${kitchenId}/license`);
+    return apiClient.get(`/api/v1/admin/kitchens/${kitchenId}/license`);
   },
 
   verifyKitchenLicense: async (kitchenId: string, notes?: string): Promise<any> => {
-    return apiClient.post(`/admin/kitchens/${kitchenId}/license/verify`, { notes });
+    return apiClient.post(`/api/v1/admin/kitchens/${kitchenId}/license/verify`, { notes });
   },
 
   requestLicenseCorrection: async (kitchenId: string, correctionReason: string): Promise<any> => {
-    return apiClient.post(`/admin/kitchens/${kitchenId}/license/request-correction`, {
+    return apiClient.post(`/api/v1/admin/kitchens/${kitchenId}/license/request-correction`, {
       correction_reason: correctionReason,
     });
   },
 
   rejectKitchenLicense: async (kitchenId: string, rejectionReason: string): Promise<any> => {
-    return apiClient.post(`/admin/kitchens/${kitchenId}/license/reject`, {
+    return apiClient.post(`/api/v1/admin/kitchens/${kitchenId}/license/reject`, {
       rejection_reason: rejectionReason,
     });
   },
 
   getLicenseDocumentUrl: (docId: string | number): string => {
     return `/api/v1/kitchen/license/document/${docId}`;
+  },
+
+  fetchLicenseDocumentBlob: async (docId: string | number) => {
+    return apiClient.fetchBlob(`/api/v1/kitchen/license/document/${docId}`, true);
   },
 
   // Menu Items
@@ -622,7 +626,7 @@ export const adminApi = {
     if (params?.available !== undefined) queryParams.append('available', params.available.toString());
     
     const query = queryParams.toString();
-    return apiClient.get(`/admin/menu${query ? `?${query}` : ''}`);
+    return apiClient.get(`/api/v1/admin/menu${query ? `?${query}` : ''}`);
   },
 
   // Orders
@@ -641,7 +645,7 @@ export const adminApi = {
     if (params?.kitchen_id) queryParams.append('kitchen_id', params.kitchen_id);
     
     const query = queryParams.toString();
-    return apiClient.get(`/admin/orders${query ? `?${query}` : ''}`);
+    return apiClient.get(`/api/v1/admin/orders${query ? `?${query}` : ''}`);
   },
 
   // Payments
@@ -656,11 +660,11 @@ export const adminApi = {
     if (params?.status) queryParams.append('status', params.status);
     
     const query = queryParams.toString();
-    return apiClient.get(`/admin/payments${query ? `?${query}` : ''}`);
+    return apiClient.get(`/api/v1/admin/payments${query ? `?${query}` : ''}`);
   },
 
   archivePayment: async (paymentId: string): Promise<{ success: boolean; action: string; message: string }> => {
-    return apiClient.delete(`/admin/payments/${paymentId}`);
+    return apiClient.delete(`/api/v1/admin/payments/${paymentId}`);
   },
 
   // Inventory
@@ -677,7 +681,7 @@ export const adminApi = {
     if (params?.low_stock !== undefined) queryParams.append('low_stock', params.low_stock.toString());
     
     const query = queryParams.toString();
-    return apiClient.get(`/admin/inventory${query ? `?${query}` : ''}`);
+    return apiClient.get(`/api/v1/admin/inventory${query ? `?${query}` : ''}`);
   },
 
   // Reviews
@@ -694,7 +698,7 @@ export const adminApi = {
     if (params?.min_rating !== undefined) queryParams.append('min_rating', params.min_rating.toString());
     
     const query = queryParams.toString();
-    return apiClient.get(`/admin/reviews${query ? `?${query}` : ''}`);
+    return apiClient.get(`/api/v1/admin/reviews${query ? `?${query}` : ''}`);
   },
 
   // Promotions
@@ -711,7 +715,7 @@ export const adminApi = {
     if (params?.search) queryParams.append('search', params.search);
     
     const query = queryParams.toString();
-    return apiClient.get(`/admin/promotions${query ? `?${query}` : ''}`);
+    return apiClient.get(`/api/v1/admin/promotions${query ? `?${query}` : ''}`);
   },
 
   createPromotion: async (data: {
@@ -728,7 +732,7 @@ export const adminApi = {
     valid_from?: string;
     valid_until?: string;
   }): Promise<Promotion> => {
-    return apiClient.post('/admin/promotions', data);
+    return apiClient.post('/api/v1/admin/promotions', data);
   },
 
   updatePromotion: async (id: string, data: {
@@ -744,19 +748,19 @@ export const adminApi = {
     valid_from?: string;
     valid_until?: string;
   }): Promise<Promotion> => {
-    return apiClient.put(`/admin/promotions/${id}`, data);
+    return apiClient.put(`/api/v1/admin/promotions/${id}`, data);
   },
 
   togglePromotionStatus: async (id: string): Promise<any> => {
-    return apiClient.patch(`/admin/promotions/${id}/toggle`);
+    return apiClient.patch(`/api/v1/admin/promotions/${id}/toggle`);
   },
 
   deletePromotion: async (id: string): Promise<any> => {
-    return apiClient.delete(`/admin/promotions/${id}`);
+    return apiClient.delete(`/api/v1/admin/promotions/${id}`);
   },
 
   sendPromotionCampaign: async (id: string): Promise<{ status: string; promo_code: string; dispatched_count: number; message: string }> => {
-    return apiClient.post(`/admin/promotions/${id}/send-campaign`);
+    return apiClient.post(`/api/v1/admin/promotions/${id}/send-campaign`);
   },
 
   // Waste
@@ -771,7 +775,7 @@ export const adminApi = {
     if (params?.kitchen_id) queryParams.append('kitchen_id', params.kitchen_id);
     
     const query = queryParams.toString();
-    return apiClient.get(`/admin/waste${query ? `?${query}` : ''}`);
+    return apiClient.get(`/api/v1/admin/waste${query ? `?${query}` : ''}`);
   },
 
   // Demand Predictions
@@ -786,12 +790,12 @@ export const adminApi = {
     if (params?.kitchen_id) queryParams.append('kitchen_id', params.kitchen_id);
     
     const query = queryParams.toString();
-    return apiClient.get(`/admin/demand-predictions${query ? `?${query}` : ''}`);
+    return apiClient.get(`/api/v1/admin/demand-predictions${query ? `?${query}` : ''}`);
   },
 
   // Analytics
   getAnalytics: async (scenario: string = 'production'): Promise<AnalyticsResponse> => {
-    return apiClient.get(`/admin/analytics?scenario=${encodeURIComponent(scenario)}`);
+    return apiClient.get(`/api/v1/admin/analytics?scenario=${encodeURIComponent(scenario)}`);
   },
 
   // Audit Logs
@@ -808,7 +812,7 @@ export const adminApi = {
     if (params?.action) queryParams.append('action', params.action);
     
     const query = queryParams.toString();
-    return apiClient.get(`/admin/audit-logs${query ? `?${query}` : ''}`);
+    return apiClient.get(`/api/v1/admin/audit-logs${query ? `?${query}` : ''}`);
   },
 
   // Notifications
@@ -824,68 +828,68 @@ export const adminApi = {
       if (params.offset !== undefined) q.append('offset', params.offset.toString());
       query = `?${q.toString()}`;
     }
-    return apiClient.get(`/admin/notifications${query}`);
+    return apiClient.get(`/api/v1/admin/notifications${query}`);
   },
 
   getUnreadNotificationCount: async (): Promise<{ unread_count: number }> => {
-    return apiClient.get('/admin/notifications/unread-count');
+    return apiClient.get('/api/v1/admin/notifications/unread-count');
   },
 
   markNotificationRead: async (notificationId: string): Promise<any> => {
-    return apiClient.put(`/admin/notifications/${notificationId}/read`);
+    return apiClient.put(`/api/v1/admin/notifications/${notificationId}/read`);
   },
 
   markNotificationUnread: async (notificationId: string): Promise<any> => {
-    return apiClient.put(`/admin/notifications/${notificationId}/unread`);
+    return apiClient.put(`/api/v1/admin/notifications/${notificationId}/unread`);
   },
 
   markAllNotificationsRead: async (): Promise<any> => {
-    return apiClient.put('/admin/notifications/read-all');
+    return apiClient.put('/api/v1/admin/notifications/read-all');
   },
 
   clearReadNotifications: async (): Promise<any> => {
-    return apiClient.delete('/admin/notifications/clear-read');
+    return apiClient.delete('/api/v1/admin/notifications/clear-read');
   },
 
   deleteNotification: async (notificationId: string): Promise<any> => {
-    return apiClient.delete(`/admin/notifications/${notificationId}`);
+    return apiClient.delete(`/api/v1/admin/notifications/${notificationId}`);
   },
 
   // Platform Settings
   getSettings: async (): Promise<any> => {
-    return apiClient.get('/admin/settings');
+    return apiClient.get('/api/v1/admin/settings');
   },
 
   updateSettings: async (settings: any): Promise<any> => {
-    return apiClient.put('/admin/settings', settings);
+    return apiClient.put('/api/v1/admin/settings', settings);
   },
 
   // Cancellation Requests
   getCancellationRequests: async (status?: string): Promise<AdminCancellationRequest[]> => {
     const q = status ? `?status=${encodeURIComponent(status)}` : '';
-    return apiClient.get(`/admin/cancellation-requests${q}`);
+    return apiClient.get(`/api/v1/admin/cancellation-requests${q}`);
   },
 
   getCancellationRequestDetail: async (id: string): Promise<AdminCancellationRequest> => {
-    return apiClient.get(`/admin/cancellation-requests/${id}`);
+    return apiClient.get(`/api/v1/admin/cancellation-requests/${id}`);
   },
 
   approveCancellationRequest: async (id: string, adminNote?: string): Promise<any> => {
-    return apiClient.post(`/admin/cancellation-requests/${id}/approve`, {
+    return apiClient.post(`/api/v1/admin/cancellation-requests/${id}/approve`, {
       decision: 'APPROVED',
       admin_note: adminNote,
     });
   },
 
   rejectCancellationRequest: async (id: string, adminNote: string): Promise<any> => {
-    return apiClient.post(`/admin/cancellation-requests/${id}/reject`, {
+    return apiClient.post(`/api/v1/admin/cancellation-requests/${id}/reject`, {
       decision: 'REJECTED',
       admin_note: adminNote,
     });
   },
 
   decideCancellationRequest: async (id: string, decision: 'APPROVED' | 'REJECTED', adminNote?: string): Promise<any> => {
-    return apiClient.post(`/admin/cancellation-requests/${id}/decide`, {
+    return apiClient.post(`/api/v1/admin/cancellation-requests/${id}/decide`, {
       decision,
       admin_note: adminNote,
     });

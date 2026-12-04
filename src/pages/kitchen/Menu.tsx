@@ -9,6 +9,7 @@ import kitchenApi, {
   Ingredient,
   MenuItemCreateInput,
 } from '../../services/kitchenApi';
+import { useToast } from '../../context/ToastContext';
 import {
   UtensilsCrossed,
   Plus,
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react';
 
 export default function KitchenMenu() {
+  const { showToast } = useToast();
   const [menuItems, setMenuItems] = useState<MenuItemWithRecipe[]>([]);
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [loading, setLoading] = useState(true);
@@ -123,7 +125,7 @@ export default function KitchenMenu() {
       }
       setIsModalOpen(false);
     } catch (err: any) {
-      alert(err?.detail || 'Failed to save menu item.');
+      showToast(err?.detail || 'Failed to save menu item.', 'error');
     }
   };
 
@@ -133,7 +135,7 @@ export default function KitchenMenu() {
       await kitchenApi.deleteMenuItem(itemId);
       setMenuItems(menuItems.filter((m) => m.id !== itemId));
     } catch (err: any) {
-      alert(err?.detail || 'Failed to delete menu item.');
+      showToast(err?.detail || 'Failed to delete menu item.', 'error');
     }
   };
 
@@ -144,7 +146,7 @@ export default function KitchenMenu() {
       });
       setMenuItems(menuItems.map((m) => (m.id === updated.id ? updated : m)));
     } catch (err: any) {
-      alert(err?.detail || 'Failed to toggle availability.');
+      showToast(err?.detail || 'Failed to toggle availability.', 'error');
     }
   };
 
@@ -198,7 +200,8 @@ export default function KitchenMenu() {
     if (!recipeModalItem) return;
     const qty = Number(editingQuantity);
     if (isNaN(qty) || qty <= 0) {
-      alert('Quantity must be strictly greater than 0.');
+      setRecipeValidationError('Quantity must be strictly greater than 0.');
+      showToast('Quantity must be strictly greater than 0.', 'warning');
       return;
     }
     try {
@@ -211,8 +214,9 @@ export default function KitchenMenu() {
       const current = updatedItems.find((i) => i.id === recipeModalItem.id);
       if (current) setRecipeModalItem(current);
       setEditingIngredientId(null);
+      setRecipeValidationError(null);
     } catch (err: any) {
-      alert(err?.detail || 'Failed to update recipe ingredient quantity.');
+      showToast(err?.detail || 'Failed to update recipe ingredient quantity.', 'error');
     }
   };
 
@@ -226,7 +230,7 @@ export default function KitchenMenu() {
       if (current) setRecipeModalItem(current);
       setConfirmDeleteIngredient(null);
     } catch (err: any) {
-      alert(err?.detail || 'Failed to remove ingredient from recipe.');
+      showToast(err?.detail || 'Failed to remove ingredient from recipe.', 'error');
     }
   };
 
@@ -308,7 +312,7 @@ export default function KitchenMenu() {
       const updated = await kitchenApi.removeMenuItemImage(item.id);
       setMenuItems((prev) => prev.map((m) => (m.id === item.id ? updated : m)));
     } catch (err: any) {
-      alert(err?.detail || 'Failed to remove image.');
+      showToast(err?.detail || 'Failed to remove image.', 'error');
     }
   };
 

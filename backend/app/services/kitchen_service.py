@@ -550,7 +550,7 @@ class KitchenService:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have permission to modify this menu item.")
 
         from backend.app.services.image_service import MenuImageService
-        saved_url = MenuImageService.validate_and_save_upload_file(file_content, filename, content_type, item_id)
+        saved_url = MenuImageService.validate_and_save_upload_file(file_content, filename, content_type, item_id, db=db)
 
         item.manual_image_url = saved_url
         item.image_url = saved_url
@@ -573,7 +573,7 @@ class KitchenService:
         from backend.app.services.image_service import MenuImageService
         # If it's a remote URL (http/https), safely download and persist it
         if image_url.strip().lower().startswith(("http://", "https://")):
-            saved_url = MenuImageService.download_and_save_remote_image(image_url.strip(), item_id)
+            saved_url = MenuImageService.download_and_save_remote_image(image_url.strip(), item_id, db=db)
         elif image_url.strip().startswith("/uploads/"):
             saved_url = image_url.strip()
         else:
@@ -669,13 +669,23 @@ class KitchenService:
         if req.unit_cost is not None and req.unit_cost < 0:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unit cost cannot be negative.")
 
+        clean_name = (req.name or "").strip()
+        if len(clean_name) < 2:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ingredient name must be at least 2 characters.")
+
         kitchen = KitchenService._get_kitchen_profile(db, user)
-        existing = db.query(Ingredient).filter(Ingredient.kitchen_id == kitchen.id, Ingredient.name == req.name).first()
+        existing = db.query(Ingredient).filter(
+            Ingredient.kitchen_id == kitchen.id,
+            func.lower(func.trim(Ingredient.name)) == clean_name.lower(),
+        ).first()
         if existing:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Ingredient '{req.name}' already exists.")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Ingredient '{existing.name}' already exists in your kitchen."
+            )
 
         ingredient = Ingredient(
-            kitchen_id=kitchen.id, name=req.name, unit=req.unit,
+            kitchen_id=kitchen.id, name=clean_name, unit=req.unit,
             current_stock=req.initial_stock, minimum_stock_threshold=req.minimum_stock_threshold,
             reorder_quantity=req.reorder_quantity,
             unit_cost=round(float(req.unit_cost), 2) if req.unit_cost is not None else None,
@@ -728,7 +738,24 @@ class KitchenService:
 
         kitchen = KitchenService._get_kitchen_profile(db, user)
         ingredient = KitchenService._assert_kitchen_ingredient(db, kitchen.id, ingredient_id)
-        for field, value in req.model_dump(exclude_unset=True).items():
+        update_payload = req.model_dump(exclude_unset=True)
+        if "name" in update_payload and update_payload["name"] is not None:
+            clean_name = update_payload["name"].strip()
+            if len(clean_name) < 2:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ingredient name must be at least 2 characters.")
+            duplicate = db.query(Ingredient).filter(
+                Ingredient.kitchen_id == kitchen.id,
+                Ingredient.id != ingredient.id,
+                func.lower(func.trim(Ingredient.name)) == clean_name.lower(),
+            ).first()
+            if duplicate:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Ingredient '{duplicate.name}' already exists in your kitchen."
+                )
+            update_payload["name"] = clean_name
+
+        for field, value in update_payload.items():
             if field == "unit_cost" and value is not None:
                 setattr(ingredient, field, round(float(value), 2))
             else:
@@ -1734,6 +1761,21 @@ class KitchenService:
 
         for field, value in update_dict.items():
             setattr(kitchen, field, value)
+
+        # Auto-geocode via OpenStreetMap Nominatim when coordinates are still missing or address changed without explicit coords
+        has_explicit_coords = update_dict.get("latitude") is not None and update_dict.get("longitude") is not None
+        address_changed = any(k in update_dict for k in ("address", "city", "state", "postal_code"))
+        if not has_explicit_coords and (kitchen.latitude is None or kitchen.longitude is None or address_changed):
+            from backend.app.services.geocoding_service import GeocodingService
+            resolved = GeocodingService.geocode_address(
+                address=kitchen.address,
+                city=kitchen.city,
+                state=getattr(kitchen, "state", None),
+                postal_code=getattr(kitchen, "postal_code", None),
+            )
+            if resolved:
+                kitchen.latitude, kitchen.longitude = resolved
+
         kitchen.updated_at = _utc_now()
         db.commit()
         db.refresh(kitchen)

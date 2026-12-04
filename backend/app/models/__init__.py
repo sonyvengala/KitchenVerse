@@ -50,6 +50,7 @@ from backend.app.models.platform import (
     DemandPrediction,
     AuditLog,
 )
+from backend.app.models.asset import StoredAsset
 
 __all__ = [
     "Base",
@@ -86,4 +87,5 @@ __all__ = [
     "ModelVersion",
     "DemandPrediction",
     "AuditLog",
+    "StoredAsset",
 ]

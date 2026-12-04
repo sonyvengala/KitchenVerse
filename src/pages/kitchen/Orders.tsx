@@ -27,9 +27,11 @@ import {
 } from 'lucide-react';
 
 import { useRealtime } from '../../context/RealtimeContext';
+import { useToast } from '../../context/ToastContext';
 
 export default function KitchenOrders() {
   const { subscribe } = useRealtime();
+  const { showToast } = useToast();
   const [orders, setOrders] = useState<KitchenOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -115,7 +117,7 @@ export default function KitchenOrders() {
       const updated = await kitchenApi.acceptOrder(orderId);
       setOrders(orders.map((o) => (o.id === orderId ? updated : o)));
     } catch (err: any) {
-      alert(err?.detail || 'Failed to accept order.');
+      showToast(err?.detail || 'Failed to accept order.', 'error');
     } finally {
       setActionLoading(null);
     }
@@ -123,7 +125,7 @@ export default function KitchenOrders() {
 
   const handleRejectConfirm = async () => {
     if (!rejectingOrderId || !rejectionReason.trim()) {
-      alert('Please specify a valid rejection reason.');
+      showToast('Please specify a valid rejection reason.', 'warning');
       return;
     }
     try {
@@ -133,7 +135,7 @@ export default function KitchenOrders() {
       setRejectingOrderId(null);
       setRejectionReason('');
     } catch (err: any) {
-      alert(err?.detail || 'Failed to reject order.');
+      showToast(err?.detail || 'Failed to reject order.', 'error');
     } finally {
       setActionLoading(null);
     }
@@ -145,7 +147,7 @@ export default function KitchenOrders() {
       const updated = await kitchenApi.transitionOrder(orderId, nextStatus);
       setOrders(orders.map((o) => (o.id === orderId ? updated : o)));
     } catch (err: any) {
-      alert(err?.detail || `Failed to transition order to ${nextStatus}.`);
+      showToast(err?.detail || `Failed to transition order to ${nextStatus}.`, 'error');
     } finally {
       setActionLoading(null);
     }

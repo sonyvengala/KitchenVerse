@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { customerApi, LocationSuggestion, Address } from '../../services/customerApi';
 import { useAuth } from '../../hooks/useAuth';
+import { useToast } from '../../context/ToastContext';
 import KitchenMap from './KitchenMap';
 
 export interface CustomerLocation {
@@ -52,6 +53,7 @@ export default function CustomerLocationPicker({
   className = '',
 }: CustomerLocationPickerProps) {
   const { isAuthenticated } = useAuth();
+  const { showToast } = useToast();
 
   // Search & suggestions state
   const [searchInput, setSearchInput] = useState('');
@@ -172,7 +174,7 @@ export default function CustomerLocationPicker({
   // Handle "Use Current Location"
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
+      showToast('Geolocation is not supported by your browser.', 'warning');
       return;
     }
 
@@ -199,9 +201,9 @@ export default function CustomerLocationPicker({
       (err) => {
         setGeoDetecting(false);
         if (err.code === err.PERMISSION_DENIED) {
-          alert('Location permission was denied. Please search and select an address manually.');
+          showToast('Location permission was denied. Please search and select an address manually.', 'warning');
         } else {
-          alert(`Unable to detect location: ${err.message}`);
+          showToast(`Unable to detect location: ${err.message}`, 'error');
         }
       },
       { timeout: 10000, enableHighAccuracy: true }

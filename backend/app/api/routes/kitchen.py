@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import os
 import hashlib
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Request, UploadFile, File, Form
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
@@ -679,7 +679,8 @@ async def scan_license_document(
     file_bytes = await upload_file.read()
     orig_name = getattr(upload_file, "filename", None) or "license.pdf"
     content_type = getattr(upload_file, "content_type", None)
-    file_meta = FssaiService.save_secure_license_file(file_bytes, orig_name, content_type)
+    file_meta = FssaiService.save_secure_license_file(file_bytes, orig_name, content_type, db=db)
+    db.commit()
     ocr_res = FssaiService.extract_ocr_data(file_bytes, orig_name)
 
     return LicenseOcrScanResponse(
@@ -820,9 +821,10 @@ async def submit_or_correct_license(
     # Handle file
     file_meta = None
     if fbytes:
-        file_meta = FssaiService.save_secure_license_file(fbytes, fname, fmime)
+        file_meta = FssaiService.save_secure_license_file(fbytes, fname, fmime, db=db)
     elif ftoken:
-        target_path = os.path.join(SECURE_LICENSES_DIR, os.path.basename(ftoken))
+        base_token = os.path.basename(ftoken)
+        target_path = os.path.join(SECURE_LICENSES_DIR, base_token)
         if os.path.exists(target_path):
             ext = os.path.splitext(target_path)[1].lower()
             mime = "application/pdf" if ext == ".pdf" else ("image/png" if ext == ".png" else "image/jpeg")
@@ -830,12 +832,24 @@ async def submit_or_correct_license(
                 raw_bytes = f.read()
             file_meta = {
                 "file_path": target_path,
-                "filename": os.path.basename(target_path),
-                "original_filename": os.path.basename(target_path),
+                "filename": base_token,
+                "original_filename": base_token,
                 "file_size": len(raw_bytes),
                 "mime_type": mime,
                 "file_hash": hashlib.sha256(raw_bytes).hexdigest(),
             }
+        else:
+            from backend.app.services.asset_service import get_stored_asset
+            asset = get_stored_asset(db, f"licenses/{base_token}")
+            if asset:
+                file_meta = {
+                    "file_path": target_path,
+                    "filename": base_token,
+                    "original_filename": asset.original_filename or base_token,
+                    "file_size": asset.file_size,
+                    "mime_type": asset.mime_type,
+                    "file_hash": asset.file_hash,
+                }
 
     if not file_meta:
         # Check if kitchen already has an active document
@@ -948,7 +962,7 @@ async def renew_kitchen_license(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid expiry date format. Use YYYY-MM-DD.")
     iss_dt = FssaiService.parse_date(iss_str) if iss_str else None
 
-    file_meta = FssaiService.save_secure_license_file(fbytes, fname, fmime)
+    file_meta = FssaiService.save_secure_license_file(fbytes, fname, fmime, db=db)
     ocr_meta = FssaiService.extract_ocr_data(fbytes, fname)
 
     lic_obj = FssaiService.create_or_update_license(
@@ -989,11 +1003,28 @@ def stream_kitchen_license_document(
         if not kitchen.license or doc.license_id != kitchen.license.id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access forbidden: Document belongs to another kitchen.")
 
-    if not os.path.exists(doc.file_path):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document file missing on disk.")
+    if os.path.exists(doc.file_path):
+        return FileResponse(
+            path=doc.file_path,
+            media_type=doc.mime_type,
+            filename=doc.original_filename,
+        )
 
-    return FileResponse(
-        path=doc.file_path,
-        media_type=doc.mime_type,
-        filename=doc.original_filename,
-    )
+    from backend.app.services.asset_service import get_stored_asset
+    storage_key = f"licenses/{os.path.basename(doc.file_path)}"
+    asset = get_stored_asset(db, storage_key, file_hash=doc.file_hash)
+    if asset and asset.data:
+        try:
+            os.makedirs(os.path.dirname(doc.file_path), exist_ok=True)
+            with open(doc.file_path, "wb") as f:
+                f.write(asset.data)
+        except Exception:
+            pass
+        safe_name = (doc.original_filename or "license_document").replace('"', "")
+        return Response(
+            content=asset.data,
+            media_type=doc.mime_type or asset.mime_type,
+            headers={"Content-Disposition": f'inline; filename="{safe_name}"'},
+        )
+
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document file missing on disk.")

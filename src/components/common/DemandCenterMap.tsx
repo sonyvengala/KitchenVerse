@@ -297,7 +297,20 @@ export default function DemandCenterMap({
     if (bounds.isValid()) {
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 14 });
     }
+    setTimeout(() => {
+      map.invalidateSize();
+    }, 50);
   }, [mapEngine, kitchens, demandAreas]);
+
+  // Clean up Leaflet instance on engine switch or component unmount
+  useEffect(() => {
+    return () => {
+      if (leafletMapRef.current) {
+        leafletMapRef.current.remove();
+        leafletMapRef.current = null;
+      }
+    };
+  }, [mapEngine]);
 
   // ==========================================
   // 2. GOOGLE MAPS INITIALIZATION & RENDERING
@@ -462,9 +475,9 @@ export default function DemandCenterMap({
               </button>
             </div>
           ) : (
-            <div className="flex items-center space-x-1.5 px-3 py-1 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-800">
+            <div className="flex items-center space-x-1.5 px-3 py-1 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-800">
               <Info className="w-3.5 h-3.5 flex-shrink-0" />
-              <span>Google Places integration requires API configuration (VITE_GOOGLE_MAPS_API_KEY). Rendering via OpenStreetMap.</span>
+              <span>Rendering via OpenStreetMap &amp; Nominatim (Optional: set VITE_GOOGLE_MAPS_API_KEY for Google Places).</span>
             </div>
           )}
         </div>

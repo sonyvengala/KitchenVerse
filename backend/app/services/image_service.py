@@ -10,6 +10,7 @@ import ipaddress
 import urllib.parse
 from typing import Optional
 from fastapi import HTTPException, status
+from sqlalchemy.orm import Session
 import httpx
 
 logger = logging.getLogger(__name__)
@@ -101,7 +102,8 @@ class MenuImageService:
         file_content: bytes,
         original_filename: str,
         content_type: Optional[str],
-        item_id: str
+        item_id: str,
+        db: Optional[Session] = None,
     ) -> str:
         """Validate and persist an uploaded image file."""
         if len(file_content) > MAX_FILE_SIZE:
@@ -135,16 +137,29 @@ class MenuImageService:
         # Validate magic bytes
         magic_ext = validate_magic_bytes(file_content)
         final_ext = ext if ext in (magic_ext, ".jpeg" if magic_ext == ".jpg" else magic_ext) else magic_ext
+        mime_map = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+        verified_mime = mime_map.get(final_ext, "image/jpeg")
 
         safe_filename = f"dish_{item_id}_{int(time.time())}_{uuid.uuid4().hex[:8]}{final_ext}"
+        os.makedirs(UPLOADS_DIR, exist_ok=True)
         filepath = os.path.join(UPLOADS_DIR, safe_filename)
         with open(filepath, "wb") as f:
             f.write(file_content)
 
+        if db is not None:
+            from backend.app.services.asset_service import save_stored_asset
+            save_stored_asset(
+                db=db,
+                storage_key=f"menu_images/{safe_filename}",
+                data=file_content,
+                mime_type=verified_mime,
+                original_filename=original_filename or safe_filename,
+            )
+
         return f"/uploads/menu_images/{safe_filename}"
 
     @staticmethod
-    def download_and_save_remote_image(url: str, item_id: str) -> str:
+    def download_and_save_remote_image(url: str, item_id: str, db: Optional[Session] = None) -> str:
         """Validate, download, and store a remote web image locally with SSRF protection."""
         url = url.strip()
         if not url:
@@ -209,10 +224,23 @@ class MenuImageService:
                     )
 
                 ext = validate_magic_bytes(content)
+                mime_map = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+                verified_mime = mime_map.get(ext, content_type or "image/jpeg")
                 safe_filename = f"dish_{item_id}_{int(time.time())}_{uuid.uuid4().hex[:8]}{ext}"
+                os.makedirs(UPLOADS_DIR, exist_ok=True)
                 filepath = os.path.join(UPLOADS_DIR, safe_filename)
                 with open(filepath, "wb") as f:
                     f.write(content)
+
+                if db is not None:
+                    from backend.app.services.asset_service import save_stored_asset
+                    save_stored_asset(
+                        db=db,
+                        storage_key=f"menu_images/{safe_filename}",
+                        data=content,
+                        mime_type=verified_mime,
+                        original_filename=safe_filename,
+                    )
 
                 return f"/uploads/menu_images/{safe_filename}"
 

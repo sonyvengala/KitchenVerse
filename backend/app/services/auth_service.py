@@ -90,9 +90,10 @@ class AuthService:
                     doc_mime = "image/jpeg"
             raw_bytes = base64.b64decode(clean_b64)
             orig_fn = getattr(req, "fssai_filename", None) or "fssai_license.pdf"
-            file_meta = FssaiService.save_secure_license_file(raw_bytes, orig_fn, doc_mime)
+            file_meta = FssaiService.save_secure_license_file(raw_bytes, orig_fn, doc_mime, db=db)
         elif file_token:
-            target_path = os.path.join(SECURE_LICENSES_DIR, os.path.basename(file_token))
+            base_tok = os.path.basename(file_token)
+            target_path = os.path.join(SECURE_LICENSES_DIR, base_tok)
             if os.path.exists(target_path):
                 ext = os.path.splitext(target_path)[1].lower()
                 mime = "application/pdf" if ext == ".pdf" else ("image/png" if ext == ".png" else "image/jpeg")
@@ -102,12 +103,24 @@ class AuthService:
                 file_hash = hashlib.sha256(fcontent).hexdigest()
                 file_meta = {
                     "file_path": target_path,
-                    "filename": os.path.basename(target_path),
-                    "original_filename": getattr(req, "fssai_filename", None) or os.path.basename(target_path),
+                    "filename": base_tok,
+                    "original_filename": getattr(req, "fssai_filename", None) or base_tok,
                     "file_size": fsize,
                     "mime_type": mime,
                     "file_hash": file_hash,
                 }
+            else:
+                from backend.app.services.asset_service import get_stored_asset
+                asset = get_stored_asset(db, f"licenses/{base_tok}")
+                if asset:
+                    file_meta = {
+                        "file_path": target_path,
+                        "filename": base_tok,
+                        "original_filename": getattr(req, "fssai_filename", None) or asset.original_filename or base_tok,
+                        "file_size": asset.file_size,
+                        "mime_type": asset.mime_type,
+                        "file_hash": asset.file_hash,
+                    }
 
         if not file_meta:
             raise HTTPException(
@@ -177,6 +190,9 @@ class AuthService:
             k_city = getattr(req, "city", None) or "Bangalore"
             k_desc = getattr(req, "description", None) or f"Cloud Kitchen managed by {full_name}"
 
+            from backend.app.services.geocoding_service import GeocodingService
+            k_coords = GeocodingService.geocode_address(address=k_addr, city=k_city)
+
             kitchen_profile = KitchenProfile(
                 user_id=new_user.id,
                 kitchen_name=k_name,
@@ -185,6 +201,8 @@ class AuthService:
                 city=k_city,
                 description=k_desc,
                 phone=phone_num,
+                latitude=k_coords[0] if k_coords else None,
+                longitude=k_coords[1] if k_coords else None,
                 is_open=False,
                 is_approved=False,
                 approval_status="EMAIL_UNVERIFIED",
@@ -264,6 +282,9 @@ class AuthService:
         db.add(new_user)
         db.flush()
 
+        from backend.app.services.geocoding_service import GeocodingService
+        k_coords = GeocodingService.geocode_address(address=req.address, city=req.city)
+
         kitchen_profile = KitchenProfile(
             user_id=new_user.id,
             kitchen_name=req.kitchen_name,
@@ -272,6 +293,8 @@ class AuthService:
             address=req.address,
             city=req.city,
             phone=req.phone or req.phone_number,
+            latitude=k_coords[0] if k_coords else None,
+            longitude=k_coords[1] if k_coords else None,
             is_open=False,
             is_approved=False,
             approval_status="EMAIL_UNVERIFIED",

@@ -28,6 +28,7 @@ import {
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
 } from 'recharts';
+import { useToast } from '../../context/ToastContext';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -35,6 +36,7 @@ const MONTH_NAMES = [
 ];
 
 export default function KitchenWaste() {
+  const { showToast } = useToast();
   const [wasteRecords, setWasteRecords] = useState<WasteRecord[]>([]);
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [analytics, setAnalytics] = useState<WasteAnalytics | null>(null);
@@ -120,7 +122,7 @@ export default function KitchenWaste() {
   const handleRecordWaste = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.ingredient_id || formData.quantity <= 0 || !formData.reason.trim()) {
-      alert('Please fill out all required waste information.');
+      showToast('Please fill out all required waste information.', 'warning');
       return;
     }
     try {
@@ -135,7 +137,7 @@ export default function KitchenWaste() {
       // Refresh analytics to reflect new manual waste
       reloadAnalytics(selectedYear, selectedMonth);
     } catch (err: any) {
-      alert(err?.detail || 'Failed to record waste.');
+      showToast(err?.detail || 'Failed to record waste.', 'error');
     }
   };
 

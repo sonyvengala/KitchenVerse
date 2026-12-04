@@ -23,8 +23,10 @@ import {
   LoadingState,
   ErrorState,
 } from '../../components/admin/AdminComponents';
+import { useToast } from '../../context/ToastContext';
 
 export default function AdminPromotions() {
+  const { showToast } = useToast();
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -128,7 +130,8 @@ export default function AdminPromotions() {
   const handleSavePromotion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.code.trim()) {
-      alert('Promotion code is required');
+      setError('Promotion code is required');
+      showToast('Promotion code is required', 'warning');
       return;
     }
 
@@ -195,7 +198,7 @@ export default function AdminPromotions() {
 
   const handleSendCampaign = async (p: Promotion) => {
     if (!p.is_active) {
-      alert('Cannot send campaign for an inactive promotion. Please activate it first.');
+      showToast('Cannot send campaign for an inactive promotion. Please activate it first.', 'warning');
       return;
     }
     if (!window.confirm(`Dispatch promotional campaign email for code '${p.code}' to all active real customers?`)) {

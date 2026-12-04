@@ -7,6 +7,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { adminApi, AdminNotification, AdminNotificationListResponse } from '../../services/adminApi';
+import { useToast } from '../../context/ToastContext';
 import { Card, LoadingState, ErrorState } from '../../components/admin/AdminComponents';
 import {
   Bell,
@@ -86,6 +87,7 @@ function getDateGroup(dateString: string): 'Today' | 'Yesterday' | 'Older' {
 }
 
 export default function AdminNotifications() {
+  const { showToast } = useToast();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<TabKey>('ALL');
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
@@ -148,7 +150,7 @@ export default function AdminNotifications() {
         read: prev.read + 1,
       }));
     } catch (err: any) {
-      alert(err?.detail || 'Failed to mark notification as read');
+      showToast(err?.detail || 'Failed to mark notification as read', 'error');
     } finally {
       setActionLoadingId(null);
     }
@@ -168,7 +170,7 @@ export default function AdminNotifications() {
         read: Math.max(0, prev.read - 1),
       }));
     } catch (err: any) {
-      alert(err?.detail || 'Failed to mark notification as unread');
+      showToast(err?.detail || 'Failed to mark notification as unread', 'error');
     } finally {
       setActionLoadingId(null);
     }
@@ -185,7 +187,7 @@ export default function AdminNotifications() {
         unread: 0,
       }));
     } catch (err: any) {
-      alert(err?.detail || 'Failed to mark all notifications as read');
+      showToast(err?.detail || 'Failed to mark all notifications as read', 'error');
     } finally {
       setRefreshing(false);
     }
@@ -211,7 +213,7 @@ export default function AdminNotifications() {
         }));
       }
     } catch (err: any) {
-      alert(err?.detail || 'Failed to delete notification');
+      showToast(err?.detail || 'Failed to delete notification', 'error');
     } finally {
       setActionLoadingId(null);
     }
@@ -238,7 +240,7 @@ export default function AdminNotifications() {
       // Refetch to refresh category counts cleanly
       await fetchNotifications(activeTab, true);
     } catch (err: any) {
-      alert(err?.detail || 'Failed to clear read notifications');
+      showToast(err?.detail || 'Failed to clear read notifications', 'error');
     } finally {
       setRefreshing(false);
     }

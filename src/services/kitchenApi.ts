@@ -499,6 +499,10 @@ export const kitchenApi = {
   getLicenseDocumentUrl: (docId: string | number): string => {
     return `/api/v1/kitchen/license/document/${docId}`;
   },
+
+  fetchLicenseDocumentBlob: async (docId: string | number) => {
+    return apiClient.fetchBlob(`/api/v1/kitchen/license/document/${docId}`, true);
+  },
 };
 
 export default kitchenApi;

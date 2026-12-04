@@ -14,6 +14,13 @@ import { KitchenLicense } from '../../types';
 import kitchenApi from '../../services/kitchenApi';
 import { LicenseStatusBadge } from './LicenseStatusBadge';
 import { LicenseUploadSection } from './LicenseUploadSection';
+import {
+  LicenseDocumentPreviewModal,
+  PreviewDocumentState,
+  fetchAuthenticatedLicenseDocument,
+  downloadAuthenticatedLicenseDocument,
+} from './LicenseDocumentPreviewModal';
+import { useToast } from '../../context/ToastContext';
 
 interface FssaiManagementTabProps {
   license: KitchenLicense | null;
@@ -24,10 +31,13 @@ export const FssaiManagementTab: React.FC<FssaiManagementTabProps> = ({
   license,
   onLicenseUpdated,
 }) => {
+  const { showToast } = useToast();
   const [activeMode, setActiveMode] = useState<'view' | 'renew' | 'correct'>('view');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<PreviewDocumentState | null>(null);
+  const [loadingDocId, setLoadingDocId] = useState<string | null>(null);
 
   const [formLicenseData, setFormLicenseData] = useState({
     license_number: license?.license_number || '',
@@ -66,6 +76,36 @@ export const FssaiManagementTab: React.FC<FssaiManagementTabProps> = ({
   };
 
   const currentDoc = license?.current_document || (license?.documents && license.documents.find((d) => d.is_current));
+
+  const handleViewDoc = async (docId: string, filename?: string) => {
+    try {
+      setLoadingDocId(docId);
+      const fetched = await fetchAuthenticatedLicenseDocument(docId, filename);
+      setPreviewDoc(fetched);
+    } catch (err: any) {
+      showToast(err?.detail || 'Failed to open license document.', 'error');
+    } finally {
+      setLoadingDocId(null);
+    }
+  };
+
+  const handleDownloadDoc = async (docId: string, filename?: string) => {
+    try {
+      setLoadingDocId(docId);
+      await downloadAuthenticatedLicenseDocument(docId, filename);
+    } catch (err: any) {
+      showToast(err?.detail || 'Failed to download license document.', 'error');
+    } finally {
+      setLoadingDocId(null);
+    }
+  };
+
+  const handleClosePreview = () => {
+    if (previewDoc?.objectUrl) {
+      URL.revokeObjectURL(previewDoc.objectUrl);
+    }
+    setPreviewDoc(null);
+  };
 
   return (
     <div className="space-y-6">
@@ -222,15 +262,15 @@ export const FssaiManagementTab: React.FC<FssaiManagementTabProps> = ({
                 </p>
               </div>
             </div>
-            <a
-              href={`/api/v1/kitchen/license/document/${currentDoc.id}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-gray-200 hover:border-gray-300 text-gray-800 rounded-lg text-xs font-semibold transition"
+            <button
+              type="button"
+              onClick={() => handleViewDoc(String(currentDoc.id), currentDoc.original_filename)}
+              disabled={loadingDocId === String(currentDoc.id)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-gray-200 hover:border-gray-300 text-gray-800 rounded-lg text-xs font-semibold transition disabled:opacity-60"
             >
-              <span>View Document</span>
+              <span>{loadingDocId === String(currentDoc.id) ? 'Opening...' : 'View Document'}</span>
               <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+            </button>
           </div>
         )}
       </div>
@@ -316,20 +356,22 @@ export const FssaiManagementTab: React.FC<FssaiManagementTabProps> = ({
                     • {(doc.file_size_bytes / 1024).toFixed(1)} KB • {new Date(doc.uploaded_at).toLocaleDateString()}
                   </span>
                 </div>
-                <a
-                  href={`/api/v1/kitchen/license/document/${doc.id}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-emerald-700 hover:text-emerald-900 font-semibold inline-flex items-center gap-1"
+                <button
+                  type="button"
+                  onClick={() => handleDownloadDoc(String(doc.id), doc.original_filename)}
+                  disabled={loadingDocId === String(doc.id)}
+                  className="text-emerald-700 hover:text-emerald-900 font-semibold inline-flex items-center gap-1 disabled:opacity-60"
                 >
-                  <span>Download</span>
+                  <span>{loadingDocId === String(doc.id) ? 'Downloading...' : 'Download'}</span>
                   <ExternalLink className="w-3 h-3" />
-                </a>
+                </button>
               </div>
             ))}
           </div>
         </div>
       )}
+
+      <LicenseDocumentPreviewModal doc={previewDoc} onClose={handleClosePreview} />
     </div>
   );
 };

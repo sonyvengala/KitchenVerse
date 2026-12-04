@@ -13,6 +13,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { customerApi, Kitchen, MenuItem } from '../../services/customerApi';
 import { useCart } from '../../context/CartContext';
+import { useToast } from '../../context/ToastContext';
 import CustomerLocationPicker, { CustomerLocation } from '../../components/common/CustomerLocationPicker';
 import {
   Search,
@@ -83,6 +84,7 @@ export default function Home() {
 
   const requestIdRef = useRef(0);
   const { addToCart, getItemQuantity, updateQuantity } = useCart();
+  const { showToast } = useToast();
   const navigate = useNavigate();
 
   // Primary content loader with stale-response protection
@@ -164,7 +166,7 @@ export default function Home() {
   // Request browser geolocation with feedback
   const handleRequestGeolocation = () => {
     if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
+      showToast('Geolocation is not supported by your browser.', 'warning');
       return;
     }
 
@@ -207,7 +209,7 @@ export default function Home() {
           setGeoPermissionStatus('denied');
         } else {
           setGeoPermissionStatus('idle');
-          alert(`Unable to acquire location: ${err.message}. Please select your location manually.`);
+          showToast(`Unable to acquire location: ${err.message}. Please select your location manually.`, 'error');
         }
       },
       { timeout: 8000, enableHighAccuracy: true }

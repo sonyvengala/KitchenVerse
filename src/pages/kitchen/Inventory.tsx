@@ -25,6 +25,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { useRealtime } from '../../context/RealtimeContext';
+import { useToast } from '../../context/ToastContext';
 
 const getUnitOptions = (baseUnit: string = '') => {
   const norm = baseUnit.trim().toLowerCase();
@@ -54,6 +55,7 @@ const getConversionRatio = (from: string, to: string): number => {
 };
 
 export default function KitchenInventory() {
+  const { showToast } = useToast();
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [transactions, setTransactions] = useState<InventoryTransaction[]>([]);
   const [loading, setLoading] = useState(true);
@@ -176,7 +178,7 @@ export default function KitchenInventory() {
   const handleRestockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!restockData.ingredient_id || restockData.quantity <= 0) {
-      alert('Restock quantity must be greater than 0.');
+      showToast('Restock quantity must be greater than 0.', 'warning');
       return;
     }
     try {
@@ -205,7 +207,7 @@ export default function KitchenInventory() {
       setTimeout(() => setActionSuccess(null), 4000);
       await fetchData();
     } catch (err: any) {
-      alert(err?.detail || 'Failed to record restock.');
+      showToast(err?.detail || 'Failed to record restock.', 'error');
     }
   };
 

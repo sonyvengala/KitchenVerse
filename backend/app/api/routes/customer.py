@@ -444,6 +444,19 @@ def create_address(
         # unset previous default
         db.query(Address).filter(Address.user_id == current_user.id).update({"is_default": False})
 
+    lat = req.latitude
+    lng = req.longitude
+    if lat is None or lng is None:
+        from backend.app.services.geocoding_service import GeocodingService
+        coords = GeocodingService.geocode_address(
+            address=req.address_line1,
+            city=req.city,
+            state=req.state,
+            postal_code=req.postal_code,
+        )
+        if coords:
+            lat, lng = coords
+
     addr = Address(
         user_id=current_user.id,
         address_line1=req.address_line1,
@@ -452,8 +465,8 @@ def create_address(
         state=req.state,
         postal_code=req.postal_code,
         landmark=req.landmark,
-        latitude=req.latitude,
-        longitude=req.longitude,
+        latitude=lat,
+        longitude=lng,
         label=req.label or "Home",
         delivery_instructions=req.delivery_instructions,
         is_default=is_default

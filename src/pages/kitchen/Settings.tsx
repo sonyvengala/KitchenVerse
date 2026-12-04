@@ -20,8 +20,10 @@ import {
 import { FssaiManagementTab } from '../../components/license/FssaiManagementTab';
 import { KitchenLicense } from '../../types';
 import { useRealtime } from '../../context/RealtimeContext';
+import { useToast } from '../../context/ToastContext';
 
 export default function KitchenSettings() {
+  const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<'profile' | 'license'>('profile');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -116,7 +118,7 @@ export default function KitchenSettings() {
       setSuccess(true);
       setTimeout(() => setSuccess(false), 3000);
     } catch (err: any) {
-      alert(err?.detail || 'Failed to update kitchen settings.');
+      showToast(err?.detail || 'Failed to update kitchen settings.', 'error');
     } finally {
       setSaving(false);
     }

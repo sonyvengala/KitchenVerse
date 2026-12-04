@@ -8,6 +8,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { customerApi, Kitchen } from '../../services/customerApi';
+import { useToast } from '../../context/ToastContext';
 import KitchenMap from '../../components/common/KitchenMap';
 import CustomerLocationPicker, { CustomerLocation } from '../../components/common/CustomerLocationPicker';
 import {
@@ -35,6 +36,7 @@ interface ExternalRestaurant {
 }
 
 export default function Kitchens() {
+  const { showToast } = useToast();
   const [kitchens, setKitchens] = useState<Kitchen[]>([]);
   const [filteredKitchens, setFilteredKitchens] = useState<Kitchen[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -113,7 +115,7 @@ export default function Kitchens() {
   // Optional: Search external nearby restaurants via Google Places API if user explicitly selects it
   const handleLoadExternalPlaces = () => {
     if (!customerLoc) {
-      alert('Please set your delivery location first to find nearby places.');
+      showToast('Please set your delivery location first to find nearby places.', 'warning');
       return;
     }
 

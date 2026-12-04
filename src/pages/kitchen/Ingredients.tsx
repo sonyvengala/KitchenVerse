@@ -4,7 +4,8 @@
  */
 
 import { useState, useEffect } from 'react';
-import kitchenApi, { Ingredient, IngredientCreateInput } from '../../services/kitchenApi';
+import kitchenApi, { Ingredient } from '../../services/kitchenApi';
+import { useToast } from '../../context/ToastContext';
 import {
   Layers,
   Plus,
@@ -14,9 +15,11 @@ import {
   RefreshCw,
   Search,
   CheckCircle,
+  XCircle,
 } from 'lucide-react';
 
 export default function KitchenIngredients() {
+  const { showToast } = useToast();
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -25,6 +28,8 @@ export default function KitchenIngredients() {
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingIngredient, setEditingIngredient] = useState<Ingredient | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState<{
     name: string;
     unit: string;
@@ -62,6 +67,7 @@ export default function KitchenIngredients() {
 
   const handleOpenCreate = () => {
     setEditingIngredient(null);
+    setModalError(null);
     setFormData({
       name: '',
       unit: 'kg',
@@ -77,6 +83,7 @@ export default function KitchenIngredients() {
 
   const handleOpenEdit = (ing: Ingredient) => {
     setEditingIngredient(ing);
+    setModalError(null);
     setFormData({
       name: ing.name,
       unit: ing.unit,
@@ -90,33 +97,53 @@ export default function KitchenIngredients() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
+    const trimmedName = formData.name.trim();
+    if (trimmedName.length < 2) {
+      setModalError('Ingredient name must be at least 2 characters.');
+      return;
+    }
+
+    // Immediate client-side case-insensitive duplicate guard per kitchen
+    const duplicate = ingredients.find(
+      (i) =>
+        i.name.trim().toLowerCase() === trimmedName.toLowerCase() &&
+        (!editingIngredient || i.id !== editingIngredient.id)
+    );
+    if (duplicate) {
+      setModalError(`Ingredient '${duplicate.name}' already exists in your kitchen.`);
+      return;
+    }
+
     try {
       let parsedUnitCost: number | null = null;
       if (formData.unit_cost !== '' && formData.unit_cost !== undefined && formData.unit_cost !== null) {
         const num = parseFloat(String(formData.unit_cost).trim());
         if (isNaN(num)) {
-          alert('Unit cost must be a valid number.');
+          setModalError('Unit cost must be a valid number.');
           return;
         }
         if (num < 0) {
-          alert('Unit cost cannot be negative.');
+          setModalError('Unit cost cannot be negative.');
           return;
         }
         parsedUnitCost = num;
       }
 
+      setSaving(true);
       if (editingIngredient) {
         const updated = await kitchenApi.updateIngredient(editingIngredient.id, {
-          name: formData.name,
+          name: trimmedName,
           unit: formData.unit,
           minimum_stock_threshold: formData.minimum_stock_threshold,
           reorder_quantity: formData.reorder_quantity,
           unit_cost: parsedUnitCost,
         });
         setIngredients(ingredients.map((i) => (i.id === updated.id ? updated : i)));
+        showToast(`Ingredient '${updated.name}' updated.`, 'success');
       } else {
         const created = await kitchenApi.createIngredient({
-          name: formData.name,
+          name: trimmedName,
           unit: formData.unit,
           initial_stock: formData.initial_stock,
           minimum_stock_threshold: formData.minimum_stock_threshold,
@@ -126,10 +153,14 @@ export default function KitchenIngredients() {
           supplier_name: formData.supplier_name,
         });
         setIngredients([...ingredients, created]);
+        showToast(`Ingredient '${created.name}' added.`, 'success');
       }
       setIsModalOpen(false);
     } catch (err: any) {
-      alert(err?.detail || 'Failed to save ingredient.');
+      const msg = err?.detail || 'Failed to save ingredient.';
+      setModalError(msg);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -138,8 +169,9 @@ export default function KitchenIngredients() {
     try {
       await kitchenApi.deleteIngredient(id);
       setIngredients(ingredients.filter((i) => i.id !== id));
+      showToast('Ingredient deleted.', 'success');
     } catch (err: any) {
-      alert(err?.detail || 'Failed to delete ingredient.');
+      showToast(err?.detail || 'Failed to delete ingredient.', 'error');
     }
   };
 
@@ -288,13 +320,27 @@ export default function KitchenIngredients() {
               {editingIngredient ? 'Edit Ingredient' : 'New Ingredient'}
             </h3>
 
+            {modalError && (
+              <div
+                role="alert"
+                className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"
+              >
+                <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
             <div>
-              <label className="block text-xs font-bold uppercase text-gray-500 mb-1">Ingredient Name</label>
+              <label htmlFor="ingredient-name" className="block text-xs font-bold uppercase text-gray-500 mb-1">Ingredient Name</label>
               <input
+                id="ingredient-name"
                 type="text"
                 required
                 value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                onChange={(e) => {
+                  setModalError(null);
+                  setFormData({ ...formData, name: e.target.value });
+                }}
                 placeholder="e.g. Basmati Rice, Paneer, Chicken"
                 className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-[#166534]"
               />
@@ -436,9 +482,10 @@ export default function KitchenIngredients() {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-[#166534] text-white rounded-xl text-sm font-bold hover:bg-emerald-800 transition-colors"
+                disabled={saving}
+                className="px-5 py-2 bg-[#166534] text-white rounded-xl text-sm font-bold hover:bg-emerald-800 transition-colors disabled:opacity-60"
               >
-                Save Ingredient
+                {saving ? 'Saving...' : 'Save Ingredient'}
               </button>
             </div>
           </form>

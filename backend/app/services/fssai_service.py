@@ -135,10 +135,12 @@ class FssaiService:
     def save_secure_license_file(
         file_content: bytes,
         original_filename: str,
-        content_type: Optional[str] = None
+        content_type: Optional[str] = None,
+        db: Optional[Session] = None,
     ) -> Dict[str, Any]:
         """
-        Validates signatures, size limits, and securely stores the document in private storage.
+        Validates signatures, size limits, and securely stores the document in private storage
+        and persists a copy in database storage so ephemeral container restarts preserve uploads.
         """
         canonical_ext, verified_mime = validate_file_signature(file_content)
 
@@ -156,15 +158,28 @@ class FssaiService:
 
         # Generate secure random filename
         safe_filename = f"license_{int(time.time())}_{uuid.uuid4().hex[:12]}{canonical_ext}"
+        os.makedirs(SECURE_LICENSES_DIR, exist_ok=True)
         filepath = os.path.join(SECURE_LICENSES_DIR, safe_filename)
 
         with open(filepath, "wb") as f:
             f.write(file_content)
 
+        orig_name = original_filename or safe_filename
+        if db is not None:
+            from backend.app.services.asset_service import save_stored_asset
+            save_stored_asset(
+                db=db,
+                storage_key=f"licenses/{safe_filename}",
+                data=file_content,
+                mime_type=verified_mime,
+                original_filename=orig_name,
+                file_hash=file_hash,
+            )
+
         return {
             "file_path": filepath,
             "filename": safe_filename,
-            "original_filename": original_filename or safe_filename,
+            "original_filename": orig_name,
             "file_size": len(file_content),
             "mime_type": verified_mime,
             "file_hash": file_hash,

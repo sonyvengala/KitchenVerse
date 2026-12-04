@@ -9,6 +9,7 @@
 
 import { useState, useEffect } from 'react';
 import kitchenApi, { RestockingRecommendation } from '../../services/kitchenApi';
+import { useToast } from '../../context/ToastContext';
 import {
   RefreshCw,
   AlertTriangle,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 
 export default function KitchenRestocking() {
+  const { showToast } = useToast();
   const [recommendations, setRecommendations] = useState<RestockingRecommendation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +66,7 @@ export default function KitchenRestocking() {
       // Refresh list
       await fetchRecommendations();
     } catch (err: any) {
-      alert(err?.detail || 'Failed to apply quick restock.');
+      showToast(err?.detail || 'Failed to apply quick restock.', 'error');
     } finally {
       setRestockingId(null);
     }

@@ -11,8 +11,10 @@ import { AlertCircle, CheckCircle2, Clock, Ban, X } from 'lucide-react';
 import { formatINR } from '../../utils/currency';
 
 import { useRealtime } from '../../context/RealtimeContext';
+import { useToast } from '../../context/ToastContext';
 
 export default function AdminOrders() {
+  const { showToast } = useToast();
   const { subscribe } = useRealtime();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = searchParams.get('tab') === 'cancellations' ? 'cancellations' : 'orders';
@@ -123,7 +125,7 @@ export default function AdminOrders() {
       await fetchCancellationRequests();
       await fetchOrders();
     } catch (err: any) {
-      alert(err.detail || 'Failed to approve cancellation.');
+      showToast(err.detail || 'Failed to approve cancellation.', 'error');
     } finally {
       setApproving(false);
     }
@@ -141,7 +143,7 @@ export default function AdminOrders() {
       await fetchCancellationRequests();
       await fetchOrders();
     } catch (err: any) {
-      alert(err.detail || 'Failed to reject cancellation.');
+      showToast(err.detail || 'Failed to reject cancellation.', 'error');
     } finally {
       setRejecting(false);
     }

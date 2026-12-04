@@ -6,6 +6,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './hooks/useAuth';
 import { RealtimeProvider } from './context/RealtimeContext';
 import { CartProvider } from './context/CartContext';
+import { ToastProvider } from './context/ToastContext';
 import ProtectedRoute from './components/ProtectedRoute';
 
 import CustomerLayout from './components/customer/CustomerLayout';
@@ -65,9 +66,10 @@ import KitchenSettings from './pages/kitchen/Settings';
 export default function App() {
   return (
     <BrowserRouter>
-      <AuthProvider>
-        <RealtimeProvider>
-          <CartProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <RealtimeProvider>
+            <CartProvider>
             <Routes>
             {/* Customer Portal Public & Protected Routes inside CustomerLayout */}
             <Route element={<CustomerLayout />}>
@@ -182,6 +184,7 @@ export default function App() {
         </CartProvider>
       </RealtimeProvider>
     </AuthProvider>
+    </ToastProvider>
     </BrowserRouter>
   );
 }

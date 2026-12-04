@@ -30,7 +30,7 @@ def test_migration_chain_has_single_head_and_unbroken_history(alembic_config):
     script_dir = ScriptDirectory.from_config(alembic_config)
     heads = script_dir.get_heads()
     assert len(heads) == 1, f"Expected exactly 1 migration head, got: {heads}"
-    assert heads[0] == "007_add_ingredient_unit_cost"
+    assert heads[0] == "008_stored_assets"
 
     # Walk from head to base to ensure no disconnected revisions
     revisions = []
@@ -42,6 +42,7 @@ def test_migration_chain_has_single_head_and_unbroken_history(alembic_config):
         curr = script_dir.get_revision(curr.down_revision)
 
     expected_revisions = [
+        "008_stored_assets",
         "007_add_ingredient_unit_cost",
         "006_fssai_food_licenses",
         "005_remove_ai_menu_image_fields",
@@ -74,10 +75,11 @@ def test_migrations_upgrade_cleanly_on_fresh_db():
         assert "orders" in tables
         assert "kitchen_licenses" in tables
         assert "cancellation_requests" in tables
+        assert "stored_assets" in tables
 
         with engine.connect() as conn:
             current_rev = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar()
-            assert current_rev == "007_add_ingredient_unit_cost"
+            assert current_rev == "008_stored_assets"
 
         engine.dispose()
     finally:
@@ -111,7 +113,7 @@ def test_migrations_idempotent_on_pre_existing_tables():
         engine = sa.create_engine(db_url)
         with engine.connect() as conn:
             current_rev = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar()
-            assert current_rev == "007_add_ingredient_unit_cost"
+            assert current_rev == "008_stored_assets"
 
         engine.dispose()
     finally:

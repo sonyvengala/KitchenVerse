@@ -1,100 +1,94 @@
 # KitchenVerse
 
-> **Multiple Kitchens. One Destination.**
+Multi-portal Cloud Kitchen & Food Delivery platform (`Multiple Kitchens. One Destination.`) with a React + TypeScript frontend, FastAPI + SQLAlchemy + PostgreSQL backend, real-time WebSocket order/inventory sync, OpenStreetMap Nominatim + Leaflet geospatial intelligence, and ML demand forecasting.
 
-A production-oriented, multi-tenant kitchen management and customer ordering platform featuring real-time state machines, kitchen operations management, demand forecasting ML, and three role-specific portals (Customer, Kitchen Owner, Administrator).
+## Architecture & Repository Layout
 
----
-
-## 🏛️ Architecture Overview
-
-The system is organized into modular services with strict separation of concerns:
-
-- **Customer Portal**: Mobile-first responsive web client for browsing kitchens, menus, placing orders, real-time order tracking, reviews, and notifications.
-- **Kitchen Owner Portal**: Operations dashboard for order queue management, kitchen-defined ingredient configuration, inventory ledger, restocking recommendations, waste tracking, and demand analytics.
-- **Admin Portal**: Platform-level oversight for kitchen onboarding, order/payment monitoring, platform-wide demand analytics, complaints, and audit logging.
-- **Backend API**: High-performance FastAPI application providing server-side authorization (RBAC), session management via secure HttpOnly cookies, normalized PostgreSQL schema with SQLAlchemy ORM, and WebSocket real-time event broadcasting.
-- **Demand Forecasting ML Engine**: Chronologically validated machine learning models (Baseline, Gradient Boosting / CatBoost / LightGBM) trained exclusively on official fulfilment center and meal historical datasets to forecast order demand without data leakage.
-
-```
-c:\MYAPP/
-├── frontend/          # React 18 + TypeScript + Vite + Vanilla CSS
-│   ├── src/
-│   │   ├── components/
-│   │   ├── pages/     # Customer, Kitchen, Admin views
-│   │   ├── services/  # API and WebSocket clients
-│   │   └── context/   # Auth and Real-time context
-├── backend/           # FastAPI application
-│   ├── app/
-│   │   ├── api/       # API routers (auth, customer, kitchen, admin, orders, etc.)
-│   │   ├── core/      # Config, security, session, RBAC, database engine
-│   │   ├── models/    # SQLAlchemy 2.0 ORM models
-│   │   ├── schemas/   # Pydantic schemas (request/response validation)
-│   │   ├── services/  # Business logic (Order state machine, Inventory, Payments, etc.)
-│   │   └── websockets/# Real-time pub/sub event dispatcher
-│   └── tests/         # Pytest test suite
-├── database/          # Database migrations (Alembic)
-├── ml/                # Demand forecasting ML pipeline
-│   ├── dataset.py     # Schema validation and dataset ingestion
-│   ├── features.py    # Temporal and rolling feature engineering
-│   ├── train.py       # Time-aware training and model comparison
-│   ├── predict.py     # Batch and online inference service
-│   └── artifacts/     # Persisted model binaries and metrics
-├── data/              # Official datasets (train.csv, meal_info.csv, etc.)
-├── config/            # Platform configuration and logging presets
-└── docs/              # System architecture and API documentation
+```text
+KitchenVerse/
+├── src/                  # Vite + React 18 + TypeScript + Tailwind frontend (repo root)
+│   ├── components/       # Location pickers, Demand Center map, FSSAI modal viewer, shared UI
+│   ├── context/          # Auth, Cart, Realtime WebSocket, and Toast notification providers
+│   ├── pages/            # Customer, Kitchen Owner, and Admin portals
+│   └── services/         # Typed API clients targeting /api/v1/*
+├── backend/              # FastAPI backend application
+│   ├── alembic/          # Idempotent PostgreSQL & SQLite database migrations
+│   └── app/              # API routes, SQLAlchemy models, services, core config/security
+├── ml/                   # Demand forecasting training & algorithm comparison pipeline
+├── tests/                # Backend, ML, and E2E test suites
+├── vercel.json           # Vercel SPA routing + /api/:path*, /uploads/:path* proxy rewrites
+├── render.yaml           # Render backend build & startup configuration
+└── .env.example          # Environment variable template
 ```
 
----
+## Key Features
 
-## 🎨 Design System
+- **Customer Portal**: Geolocation & address-pinned kitchen discovery, dynamic distance-based delivery pricing, cart & promotion code validation, live order tracking, and reviews.
+- **Kitchen Owner Portal**: Live order queue (`ACCEPT` / `REJECT` / `PREPARING` / `READY` / `DELIVERED`), recipe-linked atomic inventory deduction, per-kitchen case-insensitive ingredient management, restocking recommendations, wastage analytics, and FSSAI license management.
+- **Admin Portal**: Kitchen & FSSAI license verification (authenticated blob streaming with modal preview/download), user & order governance, audit logs, promotions, and ML Demand Predictions + Demand Center Coverage Map.
+- **Resilient Production Storage & Maps**:
+  - Uploaded menu images (`/uploads/menu_images/*`) and FSSAI license documents (`/api/v1/kitchen/license/document/{id}`) are persisted in PostgreSQL (`stored_assets`) so ephemeral container restarts never break media or license viewing.
+  - OpenStreetMap Nominatim geocoding & Leaflet map rendering work automatically without requiring a paid `VITE_GOOGLE_MAPS_API_KEY`.
+- **ML Demand Forecasting**: Random Forest Regressor selected from chronological benchmarking (`ml/compare_algorithms.py`) across Random Forest, XGBoost, Gradient Boosting, Ridge Linear Regression, and Time-Series baseline, paired with strict real-DB isolation for kitchen operational forecasting.
 
-Adheres strictly to the food-tech SaaS palette:
-- **Primary**: `#166534` (Deep Forest Green)
-- **Accent**: `#F97316` (Warm Saffron / Orange)
-- **Background**: `#FFFDF8` (Soft Cream / Off-White)
-- **Text**: `#172033` (Deep Slate / Charcoal)
-- **Success**: `#16A34A`
-- **Warning**: `#EAB308`
-- **Error**: `#DC2626`
-- **Surface**: `#FFFFFF`
+## Local Development Setup
 
----
+### 1. Environment Configuration
 
-## 🚀 Quickstart
+Copy `.env.example` to `.env` (and/or `backend/.env` as needed) and configure your local credentials:
 
-### Prerequisites
-- Python 3.11+
-- Node.js 18+ and npm
-- Docker & Docker Compose (optional for local PostgreSQL)
-
-### 1. Environment Setup
 ```bash
 cp .env.example .env
 ```
 
-### 2. Backend Setup
-```bash
-cd backend
-python -m venv .venv
-# On Windows:
-.venv\Scripts\activate
-# On Linux/macOS:
-source .venv/bin/activate
+Important environment variables (see `.env.example` for full list):
+- `DATABASE_URL` — PostgreSQL (or SQLite for local dev) connection string
+- `SECRET_KEY` — JWT signing secret
+- `CORS_ORIGINS` — Comma-separated allowed frontend origins
+- `VITE_API_URL` — Optional API origin for local dev; leave unset/empty in Vercel Production to use same-origin `/api/:path*` proxy rewrites
+- `VITE_GOOGLE_MAPS_API_KEY` / `GOOGLE_MAPS_API_KEY` — Optional; OpenStreetMap Nominatim + Leaflet are used automatically as fallback
 
-pip install -r requirements.txt
-alembic upgrade head
-uvicorn app.main:app --reload --port 8000
+### 2. Backend Setup (FastAPI + Alembic + ML Model)
+
+```powershell
+# Create and activate virtual environment (Windows PowerShell)
+python -m venv backend\venv
+backend\venv\Scripts\Activate.ps1
+
+# Install Python dependencies
+pip install -r backend/requirements.txt
+
+# Train / generate ML demand forecasting artifact (if not already present)
+python ml/train_demand_forecast.py --model random_forest
+
+# Run database migrations from repo root
+alembic -c backend/alembic.ini upgrade head
+
+# Start FastAPI backend
+uvicorn backend.app.main:app --reload --port 8000
 ```
 
-### 3. Frontend Setup
-```bash
-cd frontend
+### 3. Frontend Setup (Vite + React + TypeScript)
+
+```powershell
 npm install
 npm run dev
 ```
 
-### 4. Running via Docker Compose
-```bash
-docker compose up -d
+Frontend dev server proxies `/api`, `/ws`, and `/uploads` to `http://localhost:8000` via `vite.config.js`.
+
+## Verification Commands
+
+```powershell
+# Frontend typecheck and production build
+npm run typecheck
+npm run build
+
+# Backend test suite
+backend\venv\Scripts\pytest.exe tests/backend -v
 ```
+
+## Production Deployment
+
+- **Frontend (Vercel)**: Deploys the root Vite app using `vercel.json`. Keep `VITE_API_URL` unset in Vercel Production so API and upload requests route through `/api/:path*` and `/uploads/:path*` same-origin rewrites to Render, and SPA routes fall back to `/`.
+- **Backend (Render)**: Configured via `render.yaml`. Build step installs dependencies, builds the `random_forest` forecasting artifact, and executes idempotent migrations (`alembic -c backend/alembic.ini upgrade head`) before starting Uvicorn.

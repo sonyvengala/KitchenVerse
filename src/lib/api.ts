@@ -92,9 +92,15 @@ class ApiClient {
       let roleScope: string | null = null;
       if (path.startsWith('/admin')) {
         roleScope = 'ADMIN';
-      } else if (path.startsWith('/kitchen')) {
+      } else if (path.startsWith('/kitchen-owner') || path === '/kitchen' || path.startsWith('/kitchen/')) {
         roleScope = 'KITCHEN_OWNER';
-      } else if (path.startsWith('/customer')) {
+      } else if (
+        path.startsWith('/customer') ||
+        path.startsWith('/orders') ||
+        path.startsWith('/checkout') ||
+        path.startsWith('/cart') ||
+        path.startsWith('/notifications')
+      ) {
         roleScope = 'CUSTOMER';
       }
 
@@ -159,7 +165,9 @@ class ApiClient {
       if (typeof localStorage !== 'undefined') {
         if (role) {
           localStorage.setItem(`auth_tokens_${role}`, payload);
-        } else {
+        }
+        // Keep generic localStorage updated unless another role owns the active browser context
+        if (!role || role === 'CUSTOMER' || !localStorage.getItem('auth_tokens')) {
           localStorage.setItem('auth_tokens', payload);
         }
       }
@@ -184,6 +192,17 @@ class ApiClient {
       if (typeof localStorage !== 'undefined') {
         if (role) {
           localStorage.removeItem(`auth_tokens_${role}`);
+          const generic = localStorage.getItem('auth_tokens');
+          if (generic) {
+            try {
+              const parsed = JSON.parse(generic);
+              if (parsed?.role === role) {
+                localStorage.removeItem('auth_tokens');
+              }
+            } catch {
+              localStorage.removeItem('auth_tokens');
+            }
+          }
         } else {
           localStorage.removeItem('auth_tokens');
         }
@@ -442,6 +461,34 @@ class ApiClient {
     } catch (err: any) {
       if (err instanceof ApiClientError) throw err;
       throw new ApiClientError(0, err.message || 'Cannot connect to server. Please verify backend is running.');
+    }
+  }
+
+  /**
+   * Fetch a protected binary asset (PDF, image, document) using the authenticated client.
+   */
+  async fetchBlob(
+    path: string,
+    includeAuth: boolean = true
+  ): Promise<{ blob: Blob; contentType: string; filename?: string }> {
+    try {
+      const response = await fetch(`${this.baseUrl}${path}`, {
+        method: 'GET',
+        headers: this.getHeaders(includeAuth, true),
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        await this.handleResponse(response);
+      }
+      const blob = await response.blob();
+      const contentType = response.headers.get('Content-Type') || blob.type || 'application/octet-stream';
+      const disp = response.headers.get('Content-Disposition') || '';
+      const fnMatch = disp.match(/filename\*?=(?:UTF-8''|")?([^";\r\n]+)"?/i);
+      const filename = fnMatch ? decodeURIComponent(fnMatch[1].trim()) : undefined;
+      return { blob, contentType, filename };
+    } catch (err: any) {
+      if (err instanceof ApiClientError) throw err;
+      throw new ApiClientError(0, err.message || 'Cannot connect to server. Please ensure the backend server is running.');
     }
   }
 

@@ -131,11 +131,51 @@ async def browser_admin_redirect_middleware(request, call_next):
 app.include_router(api_router, prefix="/api/v1")
 app.include_router(api_router, prefix="/api")
 
-# Static files for uploaded/generated images
+# Static files for uploaded/generated images (with durable DB fallback for ephemeral Render disks)
 import os
+from fastapi import Depends, HTTPException
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
+from backend.app.core.database import get_db
+
 uploads_dir = os.path.join(os.getcwd(), "data", "uploads")
 os.makedirs(uploads_dir, exist_ok=True)
+
+
+@app.get("/uploads/{file_path:path}", include_in_schema=False)
+def serve_uploaded_asset(file_path: str, db: Session = Depends(get_db)):
+    """Serve uploaded menu images from local disk, falling back to PostgreSQL StoredAsset if disk was reset."""
+    rel_key = (file_path or "").replace("\\", "/").lstrip("/")
+    if not rel_key or ".." in rel_key.split("/"):
+        raise HTTPException(status_code=404, detail="File not found")
+
+    abs_uploads = os.path.abspath(uploads_dir)
+    target_path = os.path.abspath(os.path.join(abs_uploads, rel_key))
+    if not target_path.startswith(abs_uploads + os.sep) and target_path != abs_uploads:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    if os.path.isfile(target_path):
+        return FileResponse(target_path)
+
+    from backend.app.services.asset_service import get_stored_asset
+    asset = get_stored_asset(db, rel_key)
+    if asset and asset.data:
+        try:
+            os.makedirs(os.path.dirname(target_path), exist_ok=True)
+            with open(target_path, "wb") as f:
+                f.write(asset.data)
+        except Exception:
+            pass
+        return Response(
+            content=asset.data,
+            media_type=asset.mime_type,
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    raise HTTPException(status_code=404, detail="File not found")
+
+
 app.mount("/uploads", StaticFiles(directory=uploads_dir), name="uploads")
 
 from backend.app.api.routes.admin import router as admin_router

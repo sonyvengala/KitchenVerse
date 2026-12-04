@@ -383,6 +383,17 @@ class CustomerService:
                 )
             delivery_latitude = addr.latitude
             delivery_longitude = addr.longitude
+            if delivery_latitude is None or delivery_longitude is None:
+                from backend.app.services.geocoding_service import GeocodingService
+                resolved = GeocodingService.geocode_address(
+                    address=addr.address_line1,
+                    city=addr.city,
+                    state=addr.state,
+                    postal_code=addr.postal_code,
+                )
+                if resolved:
+                    delivery_latitude, delivery_longitude = resolved
+                    addr.latitude, addr.longitude = resolved
             addr_parts = [addr.address_line1]
             if addr.address_line2:
                 addr_parts.append(addr.address_line2)

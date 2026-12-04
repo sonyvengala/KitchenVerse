@@ -5,6 +5,7 @@
 
 import { useState, useEffect } from 'react';
 import kitchenApi, { KitchenNotification } from '../../services/kitchenApi';
+import { useToast } from '../../context/ToastContext';
 import {
   Bell,
   Check,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 
 export default function KitchenNotifications() {
+  const { showToast } = useToast();
   const [notifications, setNotifications] = useState<KitchenNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +45,7 @@ export default function KitchenNotifications() {
         notifications.map((n) => (n.id === id ? { ...n, is_read: true } : n))
       );
     } catch (err: any) {
-      alert(err?.detail || 'Failed to mark notification as read.');
+      showToast(err?.detail || 'Failed to mark notification as read.', 'error');
     }
   };
 
@@ -52,7 +54,7 @@ export default function KitchenNotifications() {
       await kitchenApi.markAllNotificationsRead();
       setNotifications(notifications.map((n) => ({ ...n, is_read: true })));
     } catch (err: any) {
-      alert(err?.detail || 'Failed to mark all notifications as read.');
+      showToast(err?.detail || 'Failed to mark all notifications as read.', 'error');
     }
   };
 

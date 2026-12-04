@@ -10,8 +10,10 @@ import KitchenMap from '../../components/common/KitchenMap';
 import { CheckCircle2, XCircle, Ban, AlertTriangle, LayoutList, Map as MapIcon } from 'lucide-react';
 
 import { useDebounce } from '../../hooks/useDebounce';
+import { useToast } from '../../context/ToastContext';
 
 export default function AdminKitchens() {
+  const { showToast } = useToast();
   const [kitchens, setKitchens] = useState<Kitchen[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -52,7 +54,7 @@ export default function AdminKitchens() {
       setTimeout(() => setActionMessage(null), 4000);
       fetchKitchens();
     } catch (err: any) {
-      alert(err.detail || 'Failed to approve kitchen');
+      showToast(err.detail || 'Failed to approve kitchen', 'error');
     }
   };
 
@@ -66,7 +68,7 @@ export default function AdminKitchens() {
       setRejectionReason('');
       fetchKitchens();
     } catch (err: any) {
-      alert(err.detail || 'Failed to reject kitchen');
+      showToast(err.detail || 'Failed to reject kitchen', 'error');
     }
   };
 
@@ -78,7 +80,7 @@ export default function AdminKitchens() {
       setTimeout(() => setActionMessage(null), 4000);
       fetchKitchens();
     } catch (err: any) {
-      alert(err.detail || 'Failed to suspend kitchen');
+      showToast(err.detail || 'Failed to suspend kitchen', 'error');
     }
   };
 
