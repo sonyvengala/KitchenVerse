@@ -55,6 +55,26 @@ def is_ip_allowed(ip_str: str) -> bool:
         return False
 
 
+def extract_direct_image_url(url: str) -> str:
+    """Trim whitespace and extract direct image URL from Google Images /imgres?imgurl=... wrappers."""
+    cleaned = (url or "").strip()
+    if not cleaned:
+        return ""
+    try:
+        parsed = urllib.parse.urlparse(cleaned)
+        host = (parsed.hostname or "").lower()
+        if "google." in host and parsed.path.rstrip("/") == "/imgres":
+            params = urllib.parse.parse_qs(parsed.query)
+            imgurl = (params.get("imgurl") or [None])[0]
+            if imgurl:
+                unwrapped = urllib.parse.unquote(imgurl).strip()
+                if unwrapped.lower().startswith(("http://", "https://")):
+                    return unwrapped
+    except Exception:
+        pass
+    return cleaned
+
+
 def validate_url_host(url: str) -> str:
     """Validate URL scheme and resolve host to ensure it is not targeting internal/loopback IPs."""
     parsed = urllib.parse.urlparse(url)
@@ -160,8 +180,12 @@ class MenuImageService:
 
     @staticmethod
     def download_and_save_remote_image(url: str, item_id: str, db: Optional[Session] = None) -> str:
-        """Validate, download, and store a remote web image locally with SSRF protection."""
-        url = url.strip()
+        """
+        Validate, download, and store a remote web image locally with SSRF protection.
+        If a public host blocks server-side download due to hotlink/bot protection (401/403/406/429/451),
+        fall back to persisting the SSRF-validated external HTTPS/HTTP URL directly.
+        """
+        url = extract_direct_image_url(url)
         if not url:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -178,7 +202,10 @@ class MenuImageService:
                 try:
                     resp = client.get(
                         current_url,
-                        headers={"User-Agent": "CloudKitchen-ImageDownloader/1.0"}
+                        headers={
+                            "User-Agent": "Mozilla/5.0 (compatible; KitchenVerse-ImageFetcher/1.0)",
+                            "Accept": "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8",
+                        },
                     )
                 except httpx.TimeoutException:
                     raise HTTPException(
@@ -197,6 +224,14 @@ class MenuImageService:
                         break
                     current_url = urllib.parse.urljoin(current_url, location)
                     continue
+
+                if resp.status_code in (401, 403, 406, 429, 451):
+                    logger.info(
+                        "Remote image host returned %s for %s; falling back to direct external URL.",
+                        resp.status_code,
+                        current_url,
+                    )
+                    return current_url
 
                 if resp.status_code != 200:
                     raise HTTPException(

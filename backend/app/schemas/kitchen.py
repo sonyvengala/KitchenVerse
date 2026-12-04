@@ -35,7 +35,8 @@ class KitchenDashboardStats(BaseModel):
 def _normalize_menu_image_url(value: Optional[str]) -> Optional[str]:
     if value is None:
         return None
-    cleaned = value.strip()
+    from backend.app.services.image_service import extract_direct_image_url
+    cleaned = extract_direct_image_url(value)
     if not cleaned:
         return None
     lower = cleaned.lower()

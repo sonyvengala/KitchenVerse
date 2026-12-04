@@ -26,9 +26,9 @@ class MenuItem(Base):
     price = Column(Float, nullable=False)
     is_available = Column(Boolean, default=True, nullable=False)
     is_veg = Column(Boolean, default=False, nullable=False)
-    image_url = Column(String(500), nullable=True)
+    image_url = Column(Text, nullable=True)
     image_source = Column(String(30), default="MANUAL", nullable=False)
-    manual_image_url = Column(String(500), nullable=True)
+    manual_image_url = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 

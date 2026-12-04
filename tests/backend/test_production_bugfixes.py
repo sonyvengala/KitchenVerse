@@ -506,3 +506,67 @@ def test_ingredient_restock_updates_existing_row_without_duplication(client: Tes
     matching = [i for i in list_resp.json() if i["name"] == "Green Cardamom"]
     assert len(matching) == 1
     assert matching[0]["current_stock"] == 6.0
+
+
+def test_long_external_image_url_google_unwrap_and_403_fallback(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch,
+):
+    """Long (>500 char) CDN URLs, Google imgres wrappers, and 403 hotlink-protected URLs persist cleanly."""
+    from unittest.mock import MagicMock
+    import httpx
+    from backend.app.services import image_service
+
+    owner = _make_user(db_session, "long_img_owner@test.com", UserRole.KITCHEN_OWNER, "Long URL Owner")
+    kitchen = _make_kitchen(db_session, owner, "Long URL Kitchen")
+    db_session.commit()
+
+    token = _login(client, owner.email)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 1. Create menu item with >900-char CDN URL + Google imgres wrapper
+    long_query = "&".join(f"param{i}=value_{'x' * 30}" for i in range(20))
+    long_direct_url = f"https://cdn.example.com/dishes/royal-biryani.jpg?{long_query}"
+    assert len(long_direct_url) > 800
+
+    import urllib.parse
+    google_imgres = f"https://www.google.com/imgres?imgurl={urllib.parse.quote(long_direct_url, safe='')}&tbnid=xyz123"
+
+    create_resp = client.post(
+        "/api/v1/kitchen/menu",
+        json={
+            "name": "Long URL Biryani",
+            "category": "Biryani",
+            "cuisine": "Indian",
+            "price": 299.0,
+            "image_url": f"  {google_imgres}  ",
+        },
+        headers=headers,
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    item_id = create_resp.json()["id"]
+    assert create_resp.json()["image_url"] == long_direct_url
+    assert create_resp.json()["manual_image_url"] == long_direct_url
+
+    # 2. Upload Image URL endpoint with 403 Forbidden hotlink protection falls back to direct long HTTPS URL
+    forbidden_resp = MagicMock()
+    forbidden_resp.status_code = 403
+    forbidden_resp.headers = {"Content-Type": "text/html"}
+
+    monkeypatch.setattr(image_service, "validate_url_host", lambda url: "cdn.example.com")
+    monkeypatch.setattr(httpx.Client, "get", lambda self, url, **kwargs: forbidden_resp)
+
+    hotlink_long_url = f"https://protected.example.com/img/paneer.jpg?{long_query}"
+    assert len(hotlink_long_url) > 800
+
+    upload_resp = client.post(
+        f"/api/v1/kitchen/menu/{item_id}/upload-image",
+        json={"image_url": hotlink_long_url},
+        headers=headers,
+    )
+    assert upload_resp.status_code == 200, upload_resp.text
+    saved = upload_resp.json()
+    assert saved["image_url"] == hotlink_long_url
+    assert saved["manual_image_url"] == hotlink_long_url
+    assert saved["image_source"] == "MANUAL"

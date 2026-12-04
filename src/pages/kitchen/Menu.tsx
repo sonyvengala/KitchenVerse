@@ -11,6 +11,28 @@ import kitchenApi, {
 } from '../../services/kitchenApi';
 import { useToast } from '../../context/ToastContext';
 import MenuItemImage from '../../components/common/MenuItemImage';
+import { normalizePastedImageUrl } from '../../lib/api';
+
+function extractClipboardImageFile(clipboardData: DataTransfer | null): File | null {
+  if (!clipboardData) return null;
+  if (clipboardData.files && clipboardData.files.length > 0) {
+    const file = clipboardData.files[0];
+    if (file.type.startsWith('image/')) return file;
+  }
+  if (clipboardData.items) {
+    for (let i = 0; i < clipboardData.items.length; i++) {
+      const item = clipboardData.items[i];
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const blob = item.getAsFile();
+        if (blob) {
+          const ext = blob.type.split('/')[1] || 'png';
+          return new File([blob], `pasted-image.${ext}`, { type: blob.type });
+        }
+      }
+    }
+  }
+  return null;
+}
 import {
   UtensilsCrossed,
   Plus,
@@ -135,16 +157,17 @@ export default function KitchenMenu() {
     setIsModalOpen(true);
   };
 
-  const handleModalFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const applyModalImageFile = (file: File | null) => {
     if (!file) {
       setModalImageFile(null);
       if (modalImagePreview) URL.revokeObjectURL(modalImagePreview);
       setModalImagePreview(null);
       return;
     }
-    const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
-    if (!['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
+    const ext = file.name.includes('.')
+      ? file.name.substring(file.name.lastIndexOf('.')).toLowerCase()
+      : `.${(file.type.split('/')[1] || 'png').toLowerCase()}`;
+    if (!['.png', '.jpg', '.jpeg', '.webp'].includes(ext) && !file.type.startsWith('image/')) {
       showToast('Invalid file type. Allowed formats are PNG, JPG, JPEG, and WEBP.', 'warning');
       return;
     }
@@ -157,11 +180,16 @@ export default function KitchenMenu() {
     setModalImagePreview(URL.createObjectURL(file));
   };
 
+  const handleModalFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    applyModalImageFile(file);
+  };
+
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingItem) return;
 
-    const trimmedImg = (formData.image_url || '').trim();
+    const trimmedImg = normalizePastedImageUrl(formData.image_url || '');
     if (trimmedImg && !/^(https?:\/\/|\/uploads\/)/i.test(trimmedImg)) {
       showToast('Image URL must start with http://, https://, or /uploads/.', 'warning');
       return;
@@ -322,18 +350,19 @@ export default function KitchenMenu() {
     setUploadingImage(false);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const applyUploadModalFile = (file: File | null) => {
     setModalError(null);
-    const file = e.target.files?.[0];
     if (!file) {
       setSelectedFile(null);
       if (filePreview) URL.revokeObjectURL(filePreview);
       setFilePreview(null);
       return;
     }
-    const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
+    const ext = file.name.includes('.')
+      ? file.name.substring(file.name.lastIndexOf('.')).toLowerCase()
+      : `.${(file.type.split('/')[1] || 'png').toLowerCase()}`;
     const validExts = ['.png', '.jpg', '.jpeg', '.webp'];
-    if (!validExts.includes(ext)) {
+    if (!validExts.includes(ext) && !file.type.startsWith('image/')) {
       setModalError('Invalid file type. Allowed formats are PNG, JPG, JPEG, and WEBP.');
       setSelectedFile(null);
       if (filePreview) URL.revokeObjectURL(filePreview);
@@ -352,6 +381,11 @@ export default function KitchenMenu() {
     setFilePreview(URL.createObjectURL(file));
   };
 
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    applyUploadModalFile(file);
+  };
+
   const handleUploadSelectedFile = async () => {
     if (!uploadModalItem || !selectedFile) return;
     try {
@@ -359,6 +393,7 @@ export default function KitchenMenu() {
       setModalError(null);
       const updated = await kitchenApi.uploadMenuItemImageFile(uploadModalItem.id, selectedFile);
       setMenuItems((prev) => prev.map((m) => (m.id === uploadModalItem.id ? updated : m)));
+      showToast('Dish image uploaded successfully.', 'success');
       closeUploadModal();
     } catch (err: any) {
       setModalError(err?.detail || err?.message || 'Failed to upload image file.');
@@ -368,12 +403,14 @@ export default function KitchenMenu() {
   };
 
   const handleSaveImageUrl = async () => {
-    if (!uploadModalItem || !uploadImageUrl.trim()) return;
+    const normalized = normalizePastedImageUrl(uploadImageUrl);
+    if (!uploadModalItem || !normalized) return;
     try {
       setUploadingImage(true);
       setModalError(null);
-      const updated = await kitchenApi.uploadMenuItemImageUrl(uploadModalItem.id, uploadImageUrl.trim());
+      const updated = await kitchenApi.uploadMenuItemImageUrl(uploadModalItem.id, normalized);
       setMenuItems((prev) => prev.map((m) => (m.id === uploadModalItem.id ? updated : m)));
+      showToast('Dish image URL saved.', 'success');
       closeUploadModal();
     } catch (err: any) {
       setModalError(err?.detail || err?.message || 'Failed to save image URL.');
@@ -738,16 +775,38 @@ export default function KitchenMenu() {
               </div>
 
               <input
-                type="url"
+                type="text"
+                inputMode="url"
                 value={formData.image_url || ''}
                 disabled={savingItem}
+                onPaste={(e) => {
+                  const pastedFile = extractClipboardImageFile(e.clipboardData);
+                  if (pastedFile) {
+                    e.preventDefault();
+                    applyModalImageFile(pastedFile);
+                    showToast('Image pasted from clipboard.', 'success');
+                    return;
+                  }
+                  const pastedText = e.clipboardData?.getData('text');
+                  if (pastedText) {
+                    const normalized = normalizePastedImageUrl(pastedText);
+                    if (normalized !== pastedText) {
+                      e.preventDefault();
+                      if (modalImagePreview) URL.revokeObjectURL(modalImagePreview);
+                      setModalImageFile(null);
+                      setModalImagePreview(null);
+                      setFormData((prev) => ({ ...prev, image_url: normalized }));
+                    }
+                  }
+                }}
                 onChange={(e) => {
+                  const nextUrl = normalizePastedImageUrl(e.target.value);
                   if (modalImagePreview) URL.revokeObjectURL(modalImagePreview);
                   setModalImageFile(null);
                   setModalImagePreview(null);
-                  setFormData({ ...formData, image_url: e.target.value });
+                  setFormData((prev) => ({ ...prev, image_url: nextUrl }));
                 }}
-                placeholder="https://example.com/biryani.jpg"
+                placeholder="Paste image URL (https://...) or paste a copied image with Ctrl+V"
                 className="w-full px-3 py-2 bg-white border border-gray-300 rounded-xl text-xs focus:outline-hidden focus:ring-2 focus:ring-[#166534]"
               />
 
@@ -1072,7 +1131,19 @@ export default function KitchenMenu() {
       {/* Manual Image Upload Modal */}
       {uploadModalItem && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100">
+          <div
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100"
+            onPaste={(e) => {
+              const target = e.target as HTMLElement | null;
+              if (target && target.tagName === 'INPUT') return;
+              const pastedFile = extractClipboardImageFile(e.clipboardData);
+              if (pastedFile) {
+                e.preventDefault();
+                applyUploadModalFile(pastedFile);
+                showToast('Image pasted from clipboard.', 'success');
+              }
+            }}
+          >
             <div className="flex items-center justify-between pb-4 border-b border-gray-100">
               <div>
                 <h3 className="text-base font-bold text-gray-900">Upload Dish Image</h3>
@@ -1146,15 +1217,35 @@ export default function KitchenMenu() {
                   Option B: Image Web URL
                 </label>
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
                   value={uploadImageUrl}
                   disabled={uploadingImage}
+                  onPaste={(e) => {
+                    const pastedFile = extractClipboardImageFile(e.clipboardData);
+                    if (pastedFile) {
+                      e.preventDefault();
+                      applyUploadModalFile(pastedFile);
+                      showToast('Image pasted from clipboard.', 'success');
+                      return;
+                    }
+                    const pastedText = e.clipboardData?.getData('text');
+                    if (pastedText) {
+                      const normalized = normalizePastedImageUrl(pastedText);
+                      if (normalized !== pastedText) {
+                        e.preventDefault();
+                        setUploadImageUrl(normalized);
+                        setUrlPreviewValid(null);
+                        setModalError(null);
+                      }
+                    }
+                  }}
                   onChange={(e) => {
-                    setUploadImageUrl(e.target.value);
+                    setUploadImageUrl(normalizePastedImageUrl(e.target.value));
                     setUrlPreviewValid(null);
                     setModalError(null);
                   }}
-                  placeholder="https://example.com/dish.jpg"
+                  placeholder="Paste image URL (https://...) or paste image via Ctrl+V"
                   className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-hidden focus:ring-2 focus:ring-[#166534]"
                 />
 
@@ -1171,10 +1262,10 @@ export default function KitchenMenu() {
                         onError={() => setUrlPreviewValid(false)}
                       />
                       {urlPreviewValid === false && (
-                        <div className="absolute inset-0 bg-red-50/90 flex flex-col items-center justify-center p-2 text-center text-red-600">
-                          <AlertCircle className="w-5 h-5 mb-1" />
-                          <span className="text-xs font-semibold">Preview unavailable in browser</span>
-                          <span className="text-[10px] text-red-500 mt-0.5">Server will validate & download directly</span>
+                        <div className="absolute inset-0 bg-amber-50/95 flex flex-col items-center justify-center p-2 text-center text-amber-800">
+                          <AlertCircle className="w-5 h-5 mb-1 text-amber-600" />
+                          <span className="text-xs font-semibold">Browser preview blocked by host</span>
+                          <span className="text-[10px] text-amber-700 mt-0.5">Click "Save Image URL" below to validate & attach</span>
                         </div>
                       )}
                     </div>

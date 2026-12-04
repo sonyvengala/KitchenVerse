@@ -49,6 +49,27 @@ export function resolveMediaUrl(
   return cleanBase ? `${cleanBase}/${trimmed}` : `/${trimmed}`;
 }
 
+export function normalizePastedImageUrl(raw: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (host.includes('google.') && parsed.pathname.replace(/\/+$/, '') === '/imgres') {
+      const imgurl = parsed.searchParams.get('imgurl');
+      if (imgurl) {
+        const decoded = imgurl.trim();
+        if (/^https?:\/\//i.test(decoded)) {
+          return decoded;
+        }
+      }
+    }
+  } catch {
+    // Preserve raw trimmed value for user editing if not yet a complete URL
+  }
+  return trimmed;
+}
+
 class ApiClientError extends Error {
   status: number;
   detail: string;
