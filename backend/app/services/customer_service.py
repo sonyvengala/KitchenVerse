@@ -55,7 +55,7 @@ class CustomerService:
         cuisine: Optional[str] = None,
         latitude: Optional[float] = None,
         longitude: Optional[float] = None,
-        radius_km: float = 5.0,
+        radius_km: Optional[float] = None,
     ) -> List[KitchenProfile]:
         """
         Fetch open and approved kitchens with optional search, cuisine, and geo-distance filters.
@@ -89,12 +89,26 @@ class CustomerService:
         # If user provided location coordinates, filter by delivery capability and distance
         if latitude is not None and longitude is not None:
             from backend.app.services.delivery_pricing_service import DeliveryPricingService
+            from backend.app.services.geocoding_service import GeocodingService
+
             policy = DeliveryPricingService.get_pricing_policy(db)
-            max_policy_radius = policy.get("max_delivery_radius_km", 15.0)
-            effective_radius = radius_km if radius_km is not None else max_policy_radius
+            max_policy_radius = max(float(policy.get("max_delivery_radius_km", 15.0) or 15.0), 15.0)
+            effective_radius = float(radius_km) if radius_km is not None else max_policy_radius
 
             nearby_kitchens = []
+            coords_updated = False
             for k in candidates:
+                if (k.latitude is None or k.longitude is None) and k.is_approved:
+                    coords = GeocodingService.geocode_address(
+                        address=k.address,
+                        city=k.city,
+                        state=getattr(k, "state", None),
+                        postal_code=getattr(k, "postal_code", None),
+                    )
+                    if coords is not None:
+                        k.latitude, k.longitude = coords
+                        coords_updated = True
+
                 if k.latitude is not None and k.longitude is not None:
                     # Quick straight-line pre-check: driving distance is always >= straight-line distance
                     straight = haversine_distance(latitude, longitude, k.latitude, k.longitude)
@@ -124,6 +138,12 @@ class CustomerService:
                     setattr(k, "is_estimate", False)
                     setattr(k, "duration_minutes", None)
                     setattr(k, "can_deliver", False)
+
+            if coords_updated:
+                try:
+                    db.commit()
+                except Exception:
+                    db.rollback()
 
             # Sort nearby results primarily by distance ascending, then rating descending
             nearby_kitchens.sort(key=lambda x: (getattr(x, "distance_km", 9999.0), -(x.rating or 0.0)))

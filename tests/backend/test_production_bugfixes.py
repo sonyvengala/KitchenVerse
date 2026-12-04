@@ -661,3 +661,55 @@ def test_resend_verification_handles_smtp_failure_gracefully_and_supports_fallba
     assert admin_verify_resp.json()["is_email_verified"] is True
     db_session.refresh(unverified_admin_target)
     assert unverified_admin_target.is_verified is True
+
+
+def test_nearby_kitchens_geocodes_missing_coords_and_defaults_to_15km(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch,
+):
+    """
+    Approved kitchens missing lat/lon auto-resolve & persist coordinates via Nominatim fallback
+    and are included within the default >= 15 km radius when radius_km is omitted.
+    """
+    from unittest.mock import patch
+
+    _GEOCODE_CACHE.clear()
+    monkeypatch.setattr(
+        GeocodingService,
+        "_query_nominatim",
+        staticmethod(lambda q, country_code="in": (18.0600, 79.5582) if "kazipet" in q.lower() else None),
+    )
+
+    owner = _make_user(db_session, "nearby_geo_owner@test.com", UserRole.KITCHEN_OWNER, "Nearby Geo Owner")
+    kitchen = _make_kitchen(
+        db_session,
+        owner,
+        name="Kazipet Heritage Kitchen",
+        address="Main Bazar, Kazipet",
+        city="Kazipet",
+        state="Telangana",
+        latitude=None,
+        longitude=None,
+    )
+    db_session.commit()
+
+    # Customer at ~10.2 km away (within >= 15km default radius, outside old 5km default)
+    with patch("urllib.request.urlopen", side_effect=Exception("Offline OSRM test")):
+        resp = client.get(
+            "/api/v1/customer/kitchens",
+            params={"latitude": 17.9689, "longitude": 79.5582},
+        )
+    assert resp.status_code == 200, resp.text
+    kitchens = resp.json()
+    matched = next((k for k in kitchens if k["id"] == kitchen.id), None)
+    assert matched is not None, f"Expected geocoded kitchen within default 15km radius, got: {kitchens}"
+    assert matched["latitude"] == 18.06
+    assert matched["longitude"] == 79.5582
+    assert matched["can_deliver"] is True
+    assert matched["distance_km"] is not None and 5.0 < matched["distance_km"] <= 15.0
+
+    db_session.refresh(kitchen)
+    assert kitchen.latitude == 18.06
+    assert kitchen.longitude == 79.5582
+    _GEOCODE_CACHE.clear()
