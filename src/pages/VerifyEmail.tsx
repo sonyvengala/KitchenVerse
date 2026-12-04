@@ -18,8 +18,15 @@ export default function VerifyEmail() {
   >('loading');
   const [message, setMessage] = useState('');
   const [resendStatus, setResendStatus] = useState('');
+  const [resendIsFallback, setResendIsFallback] = useState(false);
+  const [fallbackAllowed, setFallbackAllowed] = useState(false);
   const [resending, setResending] = useState(false);
+  const [verifyingFallback, setVerifyingFallback] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const [manualEmail, setManualEmail] = useState('');
+  const [showEmailUpdate, setShowEmailUpdate] = useState(false);
+  const [newEmailInput, setNewEmailInput] = useState('');
+  const [updatingEmail, setUpdatingEmail] = useState(false);
 
   // Guard against React 18 StrictMode double-fetch consuming the single-use token
   const hasAttemptedRef = useRef(false);
@@ -96,17 +103,76 @@ export default function VerifyEmail() {
 
   const handleResend = async () => {
     if (cooldown > 0 || resending) return;
+    const emailToUse = (user?.email || manualEmail).trim();
+    if (!isAuthenticated && !emailToUse) {
+      setResendIsFallback(true);
+      setResendStatus('Please enter your registered email address first.');
+      return;
+    }
+
     setResending(true);
     setResendStatus('');
     try {
-      const emailToUse = user?.email;
-      const res = await authService.resendVerification(emailToUse);
-      setResendStatus(`Verification link sent! ${res.message || ''}`);
+      const res = await authService.resendVerification(emailToUse || undefined);
+      const delivered = res.email_delivered !== false && res.delivery_status === 'sent';
+      setResendIsFallback(!delivered);
+      setFallbackAllowed(Boolean(res.fallback_allowed || !delivered));
+      setResendStatus(res.message || (delivered ? 'Verification link sent!' : 'Verification link prepared.'));
       setCooldown(res.cooldown_seconds || 60);
     } catch (err: any) {
+      setResendIsFallback(true);
       setResendStatus(err?.detail || 'Failed to resend verification email.');
     } finally {
       setResending(false);
+    }
+  };
+
+  const handleUpdateEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newEmailInput.trim();
+    if (!cleaned || updatingEmail) return;
+    setUpdatingEmail(true);
+    setResendStatus('');
+    try {
+      const res = await authService.updateUnverifiedEmail(cleaned);
+      const delivered = res.email_delivered !== false && res.delivery_status === 'sent';
+      setResendIsFallback(!delivered);
+      setFallbackAllowed(Boolean(res.fallback_allowed || !delivered));
+      setResendStatus(res.message || `Email updated to ${res.email}.`);
+      setCooldown(res.cooldown_seconds || 60);
+      setShowEmailUpdate(false);
+      setNewEmailInput('');
+      try {
+        await fetchUser();
+      } catch {
+        // ignore
+      }
+    } catch (err: any) {
+      setResendIsFallback(true);
+      setResendStatus(err?.detail || 'Failed to update email address.');
+    } finally {
+      setUpdatingEmail(false);
+    }
+  };
+
+  const handleVerifyFallback = async () => {
+    if (verifyingFallback) return;
+    setVerifyingFallback(true);
+    setResendStatus('');
+    try {
+      const res = await authService.verifyFallback();
+      setStatus('success');
+      setMessage(res.message || 'Email verified successfully.');
+      try {
+        await fetchUser();
+      } catch {
+        // ignore
+      }
+    } catch (err: any) {
+      setResendIsFallback(true);
+      setResendStatus(err?.detail || 'Unable to complete direct fallback verification.');
+    } finally {
+      setVerifyingFallback(false);
     }
   };
 
@@ -162,22 +228,96 @@ export default function VerifyEmail() {
             </div>
 
             {resendStatus && (
-              <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 py-2 px-3 rounded-xl border border-emerald-200">
+              <p
+                className={`text-xs font-semibold py-2.5 px-3 rounded-xl border ${
+                  resendIsFallback
+                    ? 'text-amber-800 bg-amber-50 border-amber-200'
+                    : 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                }`}
+              >
                 {resendStatus}
               </p>
             )}
 
             <div className="pt-2 space-y-3">
-              {isAuthenticated && (
+              {!isAuthenticated && (
+                <input
+                  type="email"
+                  value={manualEmail}
+                  onChange={(e) => setManualEmail(e.target.value)}
+                  placeholder="Enter your registered email address"
+                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-300 rounded-xl text-xs focus:outline-hidden focus:ring-2 focus:ring-[#166534]"
+                />
+              )}
+
+              <button
+                onClick={handleResend}
+                disabled={resending || cooldown > 0}
+                className="w-full bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white py-3 rounded-xl font-bold text-sm transition-all shadow-md flex items-center justify-center gap-2"
+              >
+                <RefreshCw className={`w-4 h-4 ${resending ? 'animate-spin' : ''}`} />
+                {cooldown > 0 ? `Resend Available in ${cooldown}s` : 'Resend Verification Email'}
+              </button>
+
+              {isAuthenticated && fallbackAllowed && (
                 <button
-                  onClick={handleResend}
-                  disabled={resending || cooldown > 0}
-                  className="w-full bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white py-3 rounded-xl font-bold text-sm transition-all shadow-md flex items-center justify-center gap-2"
+                  type="button"
+                  onClick={handleVerifyFallback}
+                  disabled={verifyingFallback}
+                  className="w-full bg-[#166534] hover:bg-[#15803d] disabled:opacity-50 text-white py-3 rounded-xl font-bold text-sm transition-all shadow-md flex items-center justify-center gap-2"
                 >
-                  <RefreshCw className={`w-4 h-4 ${resending ? 'animate-spin' : ''}`} />
-                  {cooldown > 0 ? `Resend Available in ${cooldown}s` : 'Resend Verification Email'}
+                  <CheckCircle2 className="w-4 h-4" />
+                  {verifyingFallback ? 'Verifying...' : 'Verify Account Directly (Email Delivery Unavailable)'}
                 </button>
               )}
+
+              {isAuthenticated && (
+                <div className="pt-1">
+                  {!showEmailUpdate ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewEmailInput(user?.email || '');
+                        setShowEmailUpdate(true);
+                      }}
+                      className="text-xs font-bold text-[#166534] hover:underline"
+                    >
+                      Mistyped your email? Update email address
+                    </button>
+                  ) : (
+                    <form onSubmit={handleUpdateEmail} className="space-y-2 p-3 bg-gray-50 border border-gray-200 rounded-xl text-left">
+                      <label className="block text-[11px] font-bold text-gray-600 uppercase">
+                        Update Target Email Address
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={newEmailInput}
+                        onChange={(e) => setNewEmailInput(e.target.value)}
+                        placeholder="correct.email@example.com"
+                        className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs focus:outline-hidden focus:ring-2 focus:ring-[#166534]"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowEmailUpdate(false)}
+                          className="px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-200 rounded-lg"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={updatingEmail}
+                          className="px-3 py-1.5 text-xs font-bold bg-[#166534] text-white rounded-lg hover:bg-emerald-800 disabled:opacity-50"
+                        >
+                          {updatingEmail ? 'Updating...' : 'Save & Send'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
+
               <Link
                 to="/"
                 className="inline-block text-xs font-bold text-gray-500 hover:text-gray-800"

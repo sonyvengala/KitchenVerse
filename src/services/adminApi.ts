@@ -496,6 +496,10 @@ export const adminApi = {
     return apiClient.patch(`/api/v1/admin/users/${userId}/status`, { status });
   },
 
+  verifyUserEmail: async (userId: string): Promise<any> => {
+    return apiClient.post(`/api/v1/admin/users/${userId}/verify-email`, {});
+  },
+
   deleteUser: async (userId: string): Promise<{ success: boolean; action: string; message: string }> => {
     return apiClient.delete(`/api/v1/admin/users/${userId}`);
   },

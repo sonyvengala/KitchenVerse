@@ -57,8 +57,37 @@ class AuthService {
     provider: string;
     email: string;
     cooldown_seconds: number;
+    email_delivered?: boolean;
+    delivery_status?: string;
+    fallback_allowed?: boolean;
   }> {
-    return apiClient.post('/api/v1/auth/resend-verification', { email });
+    const cleanEmail = email?.trim();
+    return apiClient.post('/api/v1/auth/resend-verification', cleanEmail ? { email: cleanEmail } : {}, false);
+  }
+
+  /**
+   * Update email address for an authenticated unverified user and send a fresh verification link.
+   */
+  async updateUnverifiedEmail(newEmail: string): Promise<{
+    status: string;
+    message: string;
+    provider: string;
+    email: string;
+    cooldown_seconds: number;
+    email_delivered?: boolean;
+    delivery_status?: string;
+    fallback_allowed?: boolean;
+  }> {
+    return apiClient.post('/api/v1/auth/update-unverified-email', {
+      new_email: newEmail.trim(),
+    });
+  }
+
+  /**
+   * Complete direct verification when server email delivery is unavailable.
+   */
+  async verifyFallback(): Promise<MessageResponse> {
+    return apiClient.post<MessageResponse>('/api/v1/auth/verify-fallback');
   }
 
   /**

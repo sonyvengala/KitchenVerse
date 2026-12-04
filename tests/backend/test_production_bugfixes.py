@@ -570,3 +570,94 @@ def test_long_external_image_url_google_unwrap_and_403_fallback(
     assert saved["image_url"] == hotlink_long_url
     assert saved["manual_image_url"] == hotlink_long_url
     assert saved["image_source"] == "MANUAL"
+
+
+def test_resend_verification_handles_smtp_failure_gracefully_and_supports_fallbacks(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch,
+    caplog,
+):
+    """
+    Blocked/failing SMTP must NEVER 500 on resend-verification; logs verification link,
+    supports updating mistyped unverified email, direct fallback verification, and admin verify.
+    """
+    import logging
+    from backend.app.core.email import email_service
+    from backend.app.services.auth_service import _resend_cooldowns, _fallback_eligible_emails
+
+    _resend_cooldowns.clear()
+    _fallback_eligible_emails.clear()
+
+    unverified = User(
+        email="mistyped.cust@test.com",
+        hashed_password=get_password_hash("TestPass123!"),
+        full_name="Unverified Customer",
+        role=UserRole.CUSTOMER,
+        is_active=True,
+        is_verified=False,
+    )
+    db_session.add(unverified)
+    db_session.flush()
+    db_session.add(CustomerProfile(user_id=unverified.id))
+
+    unverified_admin_target = User(
+        email="admin.verify.target@test.com",
+        hashed_password=get_password_hash("TestPass123!"),
+        full_name="Target Customer",
+        role=UserRole.CUSTOMER,
+        is_active=True,
+        is_verified=False,
+    )
+    db_session.add(unverified_admin_target)
+    admin = _make_user(db_session, "smtp_admin@test.com", UserRole.ADMIN, "SMTP Admin")
+    db_session.commit()
+
+    def failing_smtp_sync(email: str, verification_url: str):
+        raise RuntimeError("SMTP port 587 blocked by firewall")
+
+    monkeypatch.setattr(email_service, "send_verification_email_sync", failing_smtp_sync)
+
+    # 1. Resend verification does NOT return 500 on SMTP failure and logs direct link
+    with caplog.at_level(logging.WARNING):
+        resend_resp = client.post(
+            "/api/v1/auth/resend-verification",
+            json={"email": unverified.email},
+        )
+    assert resend_resp.status_code == 200, resend_resp.text
+    payload = resend_resp.json()
+    assert payload["status"] == "success"
+    assert payload["email_delivered"] is False
+    assert payload["delivery_status"] == "fallback"
+    assert payload["fallback_allowed"] is True
+    assert payload.get("verification_token")
+    assert any("/verify-email?token=" in rec.message for rec in caplog.records)
+
+    # 2. Authenticated unverified user updates mistyped email + uses direct fallback verify
+    cust_token = _login(client, unverified.email)
+    cust_headers = {"Authorization": f"Bearer {cust_token}"}
+    upd_resp = client.post(
+        "/api/v1/auth/update-unverified-email",
+        json={"new_email": "corrected.cust@test.com"},
+        headers=cust_headers,
+    )
+    assert upd_resp.status_code == 200, upd_resp.text
+    assert upd_resp.json()["email"] == "corrected.cust@test.com"
+    assert upd_resp.json()["fallback_allowed"] is True
+
+    fb_resp = client.post("/api/v1/auth/verify-fallback", headers=cust_headers)
+    assert fb_resp.status_code == 200, fb_resp.text
+    db_session.refresh(unverified)
+    assert unverified.email == "corrected.cust@test.com"
+    assert unverified.is_verified is True
+
+    # 3. Admin manual verification endpoint marks remaining unverified user verified
+    admin_token = _login(client, admin.email)
+    admin_verify_resp = client.post(
+        f"/api/v1/admin/users/{unverified_admin_target.id}/verify-email",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert admin_verify_resp.status_code == 200, admin_verify_resp.text
+    assert admin_verify_resp.json()["is_email_verified"] is True
+    db_session.refresh(unverified_admin_target)
+    assert unverified_admin_target.is_verified is True

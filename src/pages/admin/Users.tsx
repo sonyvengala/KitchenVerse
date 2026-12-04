@@ -191,6 +191,21 @@ export default function AdminUsers() {
     }
   };
 
+  const handleVerifyUserEmail = async (userId: string) => {
+    const targetUser = users.find((u) => u.id === userId);
+    if (!targetUser) return;
+    try {
+      setActionError(null);
+      await adminApi.verifyUserEmail(userId);
+      setActionSuccess(`User '${targetUser.email}' email marked as verified.`);
+      setTimeout(() => setActionSuccess(null), 4000);
+      fetchUsers();
+    } catch (err: any) {
+      setActionError(err.detail || err.message || 'Failed to verify user email');
+      setTimeout(() => setActionError(null), 6000);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
 
@@ -325,6 +340,15 @@ export default function AdminUsers() {
 
         return (
           <div className="flex items-center justify-end space-x-2">
+            {!user.is_email_verified && (
+              <button
+                onClick={() => handleVerifyUserEmail(user.id)}
+                className="px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition"
+                title="Verify user email manually"
+              >
+                Verify Email
+              </button>
+            )}
             {user.status === 'ACTIVE' ? (
               <button
                 onClick={() => handleStatusUpdate(user.id, 'SUSPENDED')}

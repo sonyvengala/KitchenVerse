@@ -45,6 +45,10 @@ Important environment variables (see `.env.example` for full list):
 - `DATABASE_URL` — PostgreSQL (or SQLite for local dev) connection string
 - `SECRET_KEY` — JWT signing secret
 - `CORS_ORIGINS` — Comma-separated allowed frontend origins
+- `FRONTEND_URL` — Frontend base URL used in verification and password-reset links (e.g. `https://kitchen-verse-pi.vercel.app`)
+- `EMAIL_PROVIDER` — `console`, `smtp`, `resend`, or `sendgrid`
+- `RESEND_API_KEY` — Optional HTTPS Resend API key (recommended on hosts like Render free tier that block outbound SMTP ports)
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM` — SMTP delivery configuration
 - `VITE_API_URL` — Optional API origin for local dev; leave unset/empty in Vercel Production to use same-origin `/api/:path*` proxy rewrites
 - `VITE_GOOGLE_MAPS_API_KEY` / `GOOGLE_MAPS_API_KEY` — Optional; OpenStreetMap Nominatim + Leaflet are used automatically as fallback
 

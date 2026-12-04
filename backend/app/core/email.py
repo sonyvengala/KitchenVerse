@@ -74,12 +74,14 @@ class EmailService:
             return await self._send_console(to_email, subject, html_body)
         elif self.provider == "smtp":
             return await self._send_smtp(to_email, subject, html_body)
+        elif self.provider == "resend":
+            return await self._send_resend(to_email, subject, html_body)
         elif self.provider == "sendgrid":
             return await self._send_sendgrid(to_email, subject, html_body)
         else:
             raise EmailServiceError(
                 f"Email provider '{self.provider}' is not supported. "
-                "Use 'console', 'smtp', or 'sendgrid'."
+                "Use 'console', 'smtp', 'resend', or 'sendgrid'."
             )
 
     def send_verification_email_sync(self, to_email: str, verification_url: str) -> dict:
@@ -282,7 +284,7 @@ class EmailService:
             if loop and loop.is_running():
                 import concurrent.futures
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    return pool.submit(asyncio.run, self._send(to_email, subject, html_body)).result(timeout=30)
+                    return pool.submit(asyncio.run, self._send(to_email, subject, html_body)).result(timeout=8)
             else:
                 return asyncio.run(self._send(to_email, subject, html_body))
         except Exception as e:
@@ -346,6 +348,7 @@ class EmailService:
                 password=settings.smtp_clean_password or settings.SMTP_PASSWORD or None,
                 use_tls=use_direct_tls,
                 start_tls=is_starttls,
+                timeout=6.0,
             )
             return {
                 "status": "sent",
@@ -354,7 +357,49 @@ class EmailService:
                 "subject": subject
             }
         except Exception as e:
+            if settings.RESEND_API_KEY:
+                logger.warning("SMTP send failed (%s); falling back to Resend HTTP API.", e)
+                return await self._send_resend(to_email, subject, html_body)
             raise EmailServiceError(f"SMTP send failed: {str(e)}")
+
+    async def _send_resend(self, to_email: str, subject: str, html_body: str) -> dict:
+        """Send email via Resend HTTP API (HTTPS port 443, works when SMTP ports are blocked)."""
+        if not settings.RESEND_API_KEY:
+            raise EmailServiceError(
+                "Resend provider selected but RESEND_API_KEY is not configured."
+            )
+
+        try:
+            import httpx
+            from email.utils import formataddr
+
+            sender_name = settings.sender_display_name
+            sender_addr = settings.sender_email_address or "onboarding@resend.dev"
+            from_header = formataddr((sender_name, sender_addr)) if sender_name else sender_addr
+
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                response = await client.post(
+                    "https://api.resend.com/emails",
+                    headers={
+                        "Authorization": f"Bearer {settings.RESEND_API_KEY}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "from": from_header,
+                        "to": [to_email],
+                        "subject": subject,
+                        "html": html_body,
+                    },
+                )
+                response.raise_for_status()
+            return {
+                "status": "sent",
+                "provider": "resend",
+                "to": to_email,
+                "subject": subject,
+            }
+        except Exception as e:
+            raise EmailServiceError(f"Resend send failed: {str(e)}")
 
     async def _send_sendgrid(self, to_email: str, subject: str, html_body: str) -> dict:
         """Send email via SendGrid API."""
@@ -366,20 +411,21 @@ class EmailService:
         try:
             import httpx
 
-            response = await httpx.AsyncClient().post(
-                "https://api.sendgrid.com/v3/mail/send",
-                headers={
-                    "Authorization": f"Bearer {settings.SENDGRID_API_KEY}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "personalizations": [{"to": [{"email": to_email}]}],
-                    "from": {"email": self.from_email},
-                    "subject": subject,
-                    "content": [{"type": "text/html", "value": html_body}],
-                },
-            )
-            response.raise_for_status()
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                response = await client.post(
+                    "https://api.sendgrid.com/v3/mail/send",
+                    headers={
+                        "Authorization": f"Bearer {settings.SENDGRID_API_KEY}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "personalizations": [{"to": [{"email": to_email}]}],
+                        "from": {"email": self.from_email},
+                        "subject": subject,
+                        "content": [{"type": "text/html", "value": html_body}],
+                    },
+                )
+                response.raise_for_status()
             return {
                 "status": "sent",
                 "provider": "sendgrid",

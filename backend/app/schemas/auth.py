@@ -125,6 +125,10 @@ class ResendVerificationRequest(BaseModel):
     email: Optional[EmailStr] = None
 
 
+class UpdateUnverifiedEmailRequest(BaseModel):
+    new_email: EmailStr
+
+
 class ResendVerificationResponse(BaseModel):
     status: str = "success"
     message: str
@@ -132,6 +136,9 @@ class ResendVerificationResponse(BaseModel):
     email: str
     cooldown_seconds: int = 60
     verification_token: Optional[str] = None
+    email_delivered: bool = True
+    delivery_status: str = "sent"
+    fallback_allowed: bool = False
 
 
 class ForgotPasswordRequest(BaseModel):

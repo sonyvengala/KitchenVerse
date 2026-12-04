@@ -704,6 +704,37 @@ def update_user_status(
     return _format_user(user, current_admin=admin, db=db)
 
 
+@router.post("/users/{user_id}/verify-email")
+def verify_user_email_manually(
+    user_id: str,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Manually mark a user's email as verified (useful when outbound SMTP is blocked)."""
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    if not user.is_verified:
+        db._allow_auth_service_update = True
+        user.is_verified = True
+        user.verification_token = None
+        if user.kitchen_profile and user.kitchen_profile.approval_status == "EMAIL_UNVERIFIED":
+            user.kitchen_profile.approval_status = "PENDING_APPROVAL"
+
+        db.add(AuditLog(
+            user_id=admin.id,
+            action="USER_EMAIL_VERIFIED_BY_ADMIN",
+            entity_name="User",
+            entity_id=user.id,
+            details_json=json.dumps({"email": user.email, "verified_by": admin.email}),
+        ))
+        db.commit()
+        db.refresh(user)
+
+    return _format_user(user, current_admin=admin, db=db)
+
+
 @router.delete("/users/{user_id}")
 def delete_user(
     user_id: str,

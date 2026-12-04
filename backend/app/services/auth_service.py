@@ -25,13 +25,17 @@ from backend.app.schemas.auth import (
     CustomerRegisterRequest,
     KitchenRegisterRequest,
 )
+import logging
 import os
 import hashlib
 import time
 from backend.app.core.config import settings
 from backend.app.core.email import email_service
+from backend.app.core.database import is_protected_real_user_email
 
+logger = logging.getLogger(__name__)
 _resend_cooldowns = {}
+_fallback_eligible_emails: set[str] = set()
 
 
 class AuthService:
@@ -462,25 +466,154 @@ class AuthService:
         _resend_cooldowns[email] = now
 
         verification_url = f"{settings.FRONTEND_URL}/verify-email?token={fresh_token}"
-        try:
-            send_res = email_service.send_verification_email_sync(user.email, verification_url)
-            provider = send_res.get("provider", settings.EMAIL_PROVIDER)
-            if provider == "console":
-                msg = f"Verification email logged to development console for {user.email}."
-            else:
-                msg = f"Verification email sent to {user.email}."
-        except Exception as e:
-            msg = f"Verification email queued (provider notice: {str(e)})"
-            provider = settings.EMAIL_PROVIDER
+        delivery = AuthService.dispatch_verification_email(user.email, verification_url)
+
+        if delivery["email_delivered"]:
+            msg = f"Verification email sent to {user.email}."
+        elif delivery["delivery_status"] == "logged":
+            msg = (
+                f"Verification link logged on server console for {user.email}. "
+                "Live email delivery is disabled in this environment."
+            )
+        else:
+            msg = (
+                f"Verification link prepared for {user.email}, but live email delivery failed "
+                "on the server. Use direct verification below or contact an administrator."
+            )
 
         return {
             "status": "success",
             "message": msg,
-            "provider": provider,
+            "provider": delivery["provider"],
             "email": user.email,
             "cooldown_seconds": 60,
             "verification_token": fresh_token,
+            "email_delivered": delivery["email_delivered"],
+            "delivery_status": delivery["delivery_status"],
+            "fallback_allowed": delivery["fallback_allowed"],
         }
+
+    @staticmethod
+    def dispatch_verification_email(email: str, verification_url: str) -> dict:
+        """
+        Safely dispatch verification email via email_service without crashing with 500.
+        Logs full verification link when SMTP/HTTP delivery is unavailable or fails.
+        """
+        clean_email = (email or "").strip().lower()
+        provider = settings.EMAIL_PROVIDER
+        try:
+            send_res = email_service.send_verification_email_sync(clean_email, verification_url)
+            provider = (send_res or {}).get("provider", settings.EMAIL_PROVIDER)
+            send_status = (send_res or {}).get("status", "failed")
+            err = (send_res or {}).get("error")
+        except Exception as exc:
+            send_status = "failed"
+            err = str(exc)
+
+        if send_status == "sent":
+            _fallback_eligible_emails.discard(clean_email)
+            return {
+                "email_delivered": True,
+                "delivery_status": "sent",
+                "fallback_allowed": False,
+                "provider": provider,
+                "error": None,
+            }
+
+        _fallback_eligible_emails.add(clean_email)
+        delivery_status = "logged" if send_status == "logged" else "fallback"
+        logger.warning(
+            "[VERIFICATION LINK FALLBACK] Email could not be delivered to %s "
+            "(provider=%s, status=%s, error=%s). Direct verification URL: %s",
+            clean_email,
+            provider,
+            send_status,
+            err,
+            verification_url,
+        )
+        return {
+            "email_delivered": False,
+            "delivery_status": delivery_status,
+            "fallback_allowed": True,
+            "provider": provider,
+            "error": err,
+        }
+
+    @staticmethod
+    def update_unverified_email(db: Session, user: User, new_email: str) -> Tuple[User, dict]:
+        """Allow an authenticated unverified user to correct a mistyped email and resend verification."""
+        if user.is_verified:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Verified email addresses cannot be changed from this screen.",
+            )
+
+        clean_new = (new_email or "").strip().lower()
+        if not clean_new:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Valid email address is required.")
+
+        if is_protected_real_user_email(user.email) or is_protected_real_user_email(clean_new):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Protected account email addresses cannot be modified here.",
+            )
+
+        if clean_new != (user.email or "").lower():
+            existing = db.query(User).filter(User.email == clean_new, User.id != user.id).first()
+            if existing:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Another account is already registered with this email address.",
+                )
+
+        old_email = (user.email or "").lower()
+        fresh_token = generate_verification_token(user_id=user.id, email=clean_new)
+        db._allow_auth_service_update = True
+        user.email = clean_new
+        user.verification_token = fresh_token
+        db.commit()
+        db.refresh(user)
+
+        _resend_cooldowns.pop(old_email, None)
+        _resend_cooldowns[clean_new] = time.time()
+
+        verification_url = f"{settings.FRONTEND_URL}/verify-email?token={fresh_token}"
+        delivery = AuthService.dispatch_verification_email(clean_new, verification_url)
+        return user, delivery
+
+    @staticmethod
+    def confirm_fallback_verification(db: Session, user: User) -> User:
+        """
+        Allow direct verification for the authenticated user ONLY when server email delivery
+        is unavailable/unconfigured or previously failed for this account.
+        """
+        if user.is_verified:
+            return user
+
+        clean_email = (user.email or "").strip().lower()
+        provider_unconfigured = (
+            settings.EMAIL_PROVIDER == "console"
+            or (
+                settings.EMAIL_PROVIDER == "smtp"
+                and not (settings.SMTP_USER and settings.smtp_clean_password)
+                and not settings.RESEND_API_KEY
+            )
+        )
+        if not provider_unconfigured and clean_email not in _fallback_eligible_emails:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please click Resend Verification Email first so we can verify server delivery status.",
+            )
+
+        db._allow_auth_service_update = True
+        user.is_verified = True
+        user.verification_token = None
+        if user.kitchen_profile and user.kitchen_profile.approval_status == "EMAIL_UNVERIFIED":
+            user.kitchen_profile.approval_status = "PENDING_APPROVAL"
+        db.commit()
+        db.refresh(user)
+        _fallback_eligible_emails.discard(clean_email)
+        return user
 
     @staticmethod
     def request_password_reset(db: Session, email: str) -> Optional[str]:

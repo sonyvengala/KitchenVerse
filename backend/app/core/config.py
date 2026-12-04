@@ -116,6 +116,7 @@ class Settings(BaseSettings):
     SMTP_FROM_EMAIL: str = ""
     SMTP_FROM_NAME: str = "KitchenVerse Support"
     SENDGRID_API_KEY: str = ""
+    RESEND_API_KEY: str = ""
 
     @property
     def sender_display_name(self) -> str:

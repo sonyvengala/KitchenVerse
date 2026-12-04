@@ -25,6 +25,7 @@ from backend.app.schemas.auth import (
     AuthMessageResponse,
     ResendVerificationRequest,
     ResendVerificationResponse,
+    UpdateUnverifiedEmailRequest,
 )
 from backend.app.services.auth_service import AuthService
 from backend.app.core.email import email_service
@@ -87,10 +88,7 @@ def register_customer(
     """Register a new customer or kitchen owner account."""
     user, verification_token = AuthService.register_customer(db, req)
     verification_url = f"{settings.FRONTEND_URL}/verify-email?token={verification_token}"
-    try:
-        email_service.send_verification_email_sync(user.email, verification_url)
-    except Exception as e:
-        logger.warning(f"Failed to send customer verification email to {user.email}: {e}")
+    AuthService.dispatch_verification_email(user.email, verification_url)
     client_ip = request.client.host if request.client else None
     user_agent = request.headers.get("user-agent")
     session = create_user_session(db, user.id, ip_address=client_ip, user_agent=user_agent)
@@ -109,10 +107,7 @@ def register_kitchen(
     """Register a new kitchen owner and kitchen profile."""
     user, verification_token = AuthService.register_kitchen(db, req)
     verification_url = f"{settings.FRONTEND_URL}/verify-email?token={verification_token}"
-    try:
-        email_service.send_verification_email_sync(user.email, verification_url)
-    except Exception as e:
-        logger.warning(f"Failed to send kitchen verification email to {user.email}: {e}")
+    AuthService.dispatch_verification_email(user.email, verification_url)
     client_ip = request.client.host if request.client else None
     user_agent = request.headers.get("user-agent")
     session = create_user_session(db, user.id, ip_address=client_ip, user_agent=user_agent)
@@ -201,6 +196,44 @@ def resend_verification(
         db, target_email=target_email, authenticated_user=current_user
     )
     return ResendVerificationResponse(**res)
+
+
+@router.post("/update-unverified-email", response_model=ResendVerificationResponse)
+def update_unverified_email(
+    req: UpdateUnverifiedEmailRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Allow authenticated unverified users to update a mistyped email address and trigger verification."""
+    updated_user, delivery = AuthService.update_unverified_email(db, current_user, req.new_email)
+    if delivery["email_delivered"]:
+        msg = f"Email updated to {updated_user.email} and verification email sent."
+    else:
+        msg = (
+            f"Email updated to {updated_user.email}. Live email delivery is unavailable on the server; "
+            "you can verify directly below."
+        )
+    return ResendVerificationResponse(
+        status="success",
+        message=msg,
+        provider=delivery["provider"],
+        email=updated_user.email,
+        cooldown_seconds=60,
+        verification_token=updated_user.verification_token,
+        email_delivered=delivery["email_delivered"],
+        delivery_status=delivery["delivery_status"],
+        fallback_allowed=delivery["fallback_allowed"],
+    )
+
+
+@router.post("/verify-fallback", response_model=AuthMessageResponse)
+def verify_fallback(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Verify the authenticated user directly when email delivery is unavailable on the server."""
+    AuthService.confirm_fallback_verification(db, current_user)
+    return AuthMessageResponse(message="Email verified directly via fallback verification.")
 
 
 @router.post("/forgot-password", response_model=AuthMessageResponse)
