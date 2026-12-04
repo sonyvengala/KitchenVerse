@@ -31,6 +31,7 @@ import CustomerCart from './pages/customer/Cart';
 import CustomerCheckout from './pages/customer/Checkout';
 import CustomerOrders from './pages/customer/Orders';
 import CustomerNotifications from './pages/customer/Notifications';
+import CustomerPromotions from './pages/customer/Promotions';
 
 // Admin Pages
 import AdminDashboard from './pages/admin/Dashboard';
@@ -79,6 +80,7 @@ export default function App() {
               <Route path="/kitchens" element={<CustomerKitchens />} />
               <Route path="/kitchens/:id" element={<CustomerKitchenDetail />} />
               <Route path="/menu" element={<CustomerMenu />} />
+              <Route path="/promotions" element={<CustomerPromotions />} />
               <Route path="/cart" element={<CustomerCart />} />
               <Route
                 path="/checkout"

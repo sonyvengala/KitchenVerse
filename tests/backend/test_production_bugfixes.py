@@ -713,3 +713,77 @@ def test_nearby_kitchens_geocodes_missing_coords_and_defaults_to_15km(
     assert kitchen.latitude == 18.06
     assert kitchen.longitude == 79.5582
     _GEOCODE_CACHE.clear()
+
+
+def test_active_promotions_seeded_and_accessible(client: TestClient, db_session: Session):
+    """Customer active promotions endpoints return seeded WELCOME20, FEAST100, and BIRYANI15 coupons."""
+    for path in ("/api/v1/customer/promotions", "/api/v1/customer/promotions/active"):
+        resp = client.get(path)
+        assert resp.status_code == 200, resp.text
+        promos = resp.json()
+        codes = {p["code"] for p in promos}
+        assert {"WELCOME20", "FEAST100", "BIRYANI15"}.issubset(codes), f"Missing default promos in {codes}"
+        for p in promos:
+            assert p["is_active"] is True
+
+
+def test_demo_showcase_seeder_idempotent_and_rbac_protected(
+    client: TestClient,
+    db_session: Session,
+):
+    """Showcase seeder creates 28 multi-status orders across 15 days idempotently; admin endpoint blocks non-admins."""
+    from backend.scripts.seed_demo_showcase import seed_demo_showcase
+
+    cust_non_admin = _make_user(db_session, "nonadmin.seed@test.com", UserRole.CUSTOMER, "Non Admin")
+    db_session.commit()
+
+    cust_token = _login(client, cust_non_admin.email)
+    forbidden = client.post(
+        "/api/v1/admin/demo/seed-showcase",
+        headers={"Authorization": f"Bearer {cust_token}"},
+    )
+    assert forbidden.status_code == 403, forbidden.text
+
+    first = seed_demo_showcase(
+        db_session,
+        customer_email="showcase.cust@test.com",
+        kitchen_owner_email="showcase.owner@test.com",
+        secondary_customer_email="showcase.cust2@test.com",
+        tertiary_customer_email="showcase.cust3@test.com",
+    )
+    assert first["orders_created"] == 28
+    assert first["orders_existing"] == 0
+    assert first["menu_items_created"] == 5
+    assert first["ingredients_created"] == 6
+    assert first["reviews_created"] == 4
+
+    # Verify statuses & real multi-day spread
+    orders = (
+        db_session.query(Order)
+        .filter(Order.order_number.like("SHOWCASE-ORD-%"))
+        .all()
+    )
+    assert len(orders) == 28
+    statuses = {o.status for o in orders}
+    assert {
+        OrderStatus.ORDER_PLACED,
+        OrderStatus.PREPARING,
+        OrderStatus.OUT_FOR_DELIVERY,
+        OrderStatus.DELIVERED,
+    }.issubset(statuses)
+    distinct_days = {o.created_at.date() for o in orders if o.created_at}
+    assert len(distinct_days) >= 10
+
+    # Re-running is strictly idempotent
+    second = seed_demo_showcase(
+        db_session,
+        customer_email="showcase.cust@test.com",
+        kitchen_owner_email="showcase.owner@test.com",
+        secondary_customer_email="showcase.cust2@test.com",
+        tertiary_customer_email="showcase.cust3@test.com",
+    )
+    assert second["orders_created"] == 0
+    assert second["orders_existing"] == 28
+    assert second["menu_items_created"] == 0
+    assert second["ingredients_created"] == 0
+    assert second["reviews_created"] == 0

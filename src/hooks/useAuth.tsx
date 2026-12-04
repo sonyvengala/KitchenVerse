@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
-import { User, AuthTokens, AuthState, RegisterRequest } from '../types';
-import apiClient from '../lib/api';
+import { User, AuthState, RegisterRequest } from '../types';
+import apiClient, { resolvePortalForRoute, portalFromRole } from '../lib/api';
 import authService from '../services/authService';
 
 interface AuthContextType extends AuthState {
@@ -23,17 +23,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   /**
-   * On mount, check if we have stored tokens or active session and fetch authoritative user.
+   * On mount, restore ONLY the session belonging to this tab/route's portal namespace
+   * so Customer, Kitchen Owner, and Admin tabs stay logged in simultaneously.
    */
   useEffect(() => {
     let isMounted = true;
 
     const initAuth = async () => {
+      const currentPortal = resolvePortalForRoute();
       try {
-        if (apiClient.isAuthenticated()) {
+        if (apiClient.isAuthenticated(currentPortal)) {
           const user = await authService.getMe();
           if (isMounted) {
-            const token = (user as any).access_token || apiClient.getAccessToken()!;
+            const token = (user as any).access_token || apiClient.getAccessTokenForPortal(currentPortal)!;
             if (token && token !== 'cookie-session') {
               apiClient.setTokens(token, '', user.role);
             }
@@ -53,10 +55,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        // Check if HttpOnly cookie session exists on the backend
+        // Only allow ambient cookie fallback if its user role matches the active portal route
         try {
           const user = await authService.getMe();
-          if (user && isMounted) {
+          if (user && isMounted && portalFromRole(user.role) === currentPortal) {
             const token = (user as any).access_token || '';
             if (token && token !== 'cookie-session') {
               apiClient.setTokens(token, '', user.role);
@@ -76,10 +78,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             return;
           }
         } catch {
-          // No active session cookie
+          // No active session cookie for this portal
         }
       } catch {
-        apiClient.clearTokens();
+        apiClient.clearTokens(currentPortal);
       }
 
       if (isMounted) {

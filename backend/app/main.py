@@ -77,6 +77,9 @@ async def lifespan(app: FastAPI):
                 )
                 db.add(admin_user)
                 db.commit()
+
+        from backend.app.services.customer_service import CustomerService
+        CustomerService.ensure_default_promotions(db, only_if_empty=False)
     except Exception:
         db.rollback()
     finally:

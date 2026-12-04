@@ -80,6 +80,11 @@ export default function Checkout() {
   const [promoLoading, setPromoLoading] = useState(false);
   const [promoError, setPromoError] = useState('');
   const [promoSuccess, setPromoSuccess] = useState('');
+  const [activePromos, setActivePromos] = useState<{ id: string; code: string; title: string }[]>([]);
+
+  useEffect(() => {
+    customerApi.getActivePromotions().then((list) => setActivePromos(list || [])).catch(() => {});
+  }, []);
 
   // Delete address confirmation state
   const [addressToDelete, setAddressToDelete] = useState<Address | null>(null);
@@ -886,6 +891,22 @@ export default function Checkout() {
                   )}
                   {promoError && (
                     <p className="text-[11px] font-bold text-red-600">{promoError}</p>
+                  )}
+                  {activePromos.length > 0 && (
+                    <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-bold uppercase text-gray-400">Available:</span>
+                      {activePromos.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setPromoInput(p.code)}
+                          className="px-2 py-0.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-[10px] font-black tracking-wide transition"
+                          title={p.title}
+                        >
+                          {p.code}
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </form>
               )}

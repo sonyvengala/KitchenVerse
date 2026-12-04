@@ -413,6 +413,7 @@ def mark_all_notifications_read(
 
 # 5. Promotions
 @router.get("/promotions", response_model=List[PromotionPublic])
+@router.get("/promotions/active", response_model=List[PromotionPublic])
 def list_active_promotions(
     db: Session = Depends(get_db)
 ):

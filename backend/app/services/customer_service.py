@@ -1142,10 +1142,90 @@ class CustomerService:
         return review
 
     @staticmethod
-    def get_active_promotions(db: Session) -> List[Promotion]:
-        """Fetch all currently active promotions."""
+    def ensure_default_promotions(db: Session, only_if_empty: bool = False) -> List[Promotion]:
+        """Idempotently seed default KitchenVerse promotional coupons if missing."""
+        if only_if_empty and db.query(Promotion).count() > 0:
+            return []
+
         now = datetime.now(timezone.utc)
-        promos = db.query(Promotion).filter(Promotion.is_active == True).all()
+        defaults = [
+            {
+                "code": "WELCOME20",
+                "title": "Welcome Offer — 20% Off",
+                "description": "Enjoy 20% off on your order (up to ₹150 discount).",
+                "discount_percentage": 20.0,
+                "discount_amount": 0.0,
+                "max_discount_amount": 150.0,
+                "minimum_order_amount": 149.0,
+                "usage_limit": None,
+                "per_user_limit": 5,
+            },
+            {
+                "code": "FEAST100",
+                "title": "Feast Saver — Flat ₹100 Off",
+                "description": "Flat ₹100 off on orders ₹499 and above.",
+                "discount_percentage": 0.0,
+                "discount_amount": 100.0,
+                "max_discount_amount": None,
+                "minimum_order_amount": 499.0,
+                "usage_limit": None,
+                "per_user_limit": 10,
+            },
+            {
+                "code": "BIRYANI15",
+                "title": "Biryani Lovers — 15% Off",
+                "description": "15% off on orders ₹199 and above (up to ₹120 discount).",
+                "discount_percentage": 15.0,
+                "discount_amount": 0.0,
+                "max_discount_amount": 120.0,
+                "minimum_order_amount": 199.0,
+                "usage_limit": None,
+                "per_user_limit": 10,
+            },
+        ]
+
+        created: List[Promotion] = []
+        for item in defaults:
+            existing = db.query(Promotion).filter(func.upper(Promotion.code) == item["code"]).first()
+            if existing:
+                continue
+            promo = Promotion(
+                code=item["code"],
+                title=item["title"],
+                description=item["description"],
+                discount_percentage=item["discount_percentage"],
+                discount_amount=item["discount_amount"],
+                max_discount_amount=item["max_discount_amount"],
+                minimum_order_amount=item["minimum_order_amount"],
+                usage_limit=item["usage_limit"],
+                usage_count=0,
+                per_user_limit=item["per_user_limit"],
+                is_active=True,
+                start_date=now,
+                end_date=None,
+            )
+            db.add(promo)
+            created.append(promo)
+
+        if created:
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
+                return []
+        return created
+
+    @staticmethod
+    def get_active_promotions(db: Session) -> List[Promotion]:
+        """Fetch all currently active, non-expired promotional coupons."""
+        CustomerService.ensure_default_promotions(db, only_if_empty=True)
+        now = datetime.now(timezone.utc)
+        promos = (
+            db.query(Promotion)
+            .filter(Promotion.is_active == True)
+            .order_by(Promotion.created_at.desc())
+            .all()
+        )
         valid = []
         for p in promos:
             start = p.start_date
@@ -1154,7 +1234,8 @@ class CustomerService:
             end = p.end_date
             if end and end.tzinfo is None:
                 end = end.replace(tzinfo=timezone.utc)
-            if (not start or start <= now) and (not end or end >= now):
+            usage_ok = p.usage_limit is None or (p.usage_count or 0) < p.usage_limit
+            if (not start or start <= now) and (not end or end >= now) and usage_ok:
                 valid.append(p)
         return valid
 

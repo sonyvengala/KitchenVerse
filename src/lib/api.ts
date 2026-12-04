@@ -33,6 +33,89 @@ export function resolveApiBaseUrl(
 
 const API_BASE_URL = resolveApiBaseUrl();
 
+export type PortalKey = 'customer' | 'kitchen' | 'admin';
+
+const PORTAL_TOKEN_KEYS: Record<PortalKey, string> = {
+  customer: 'kitchenverse_token_customer',
+  kitchen: 'kitchenverse_token_kitchen',
+  admin: 'kitchenverse_token_admin',
+};
+
+const PORTAL_ROLE_MAP: Record<PortalKey, string> = {
+  customer: 'CUSTOMER',
+  kitchen: 'KITCHEN_OWNER',
+  admin: 'ADMIN',
+};
+
+const TAB_PORTAL_KEY = 'kitchenverse_tab_portal';
+
+export function portalFromRole(role?: string | null): PortalKey | null {
+  if (!role) return null;
+  const upper = role.trim().toUpperCase();
+  if (upper === 'ADMIN') return 'admin';
+  if (upper === 'KITCHEN_OWNER' || upper === 'KITCHEN') return 'kitchen';
+  if (upper === 'CUSTOMER') return 'customer';
+  return null;
+}
+
+export function resolvePortalForRoute(
+  pathname: string = typeof window !== 'undefined' ? window.location.pathname : '/'
+): PortalKey {
+  const path = pathname || '/';
+  if (path === '/admin' || path.startsWith('/admin/')) {
+    return 'admin';
+  }
+  if (
+    path === '/kitchen' ||
+    path.startsWith('/kitchen/') ||
+    path === '/kitchen-owner' ||
+    path.startsWith('/kitchen-owner/')
+  ) {
+    return 'kitchen';
+  }
+
+  // On shared routes (/profile, /verify-email, /login, etc.), honor this tab's active portal if set
+  const sharedPaths = ['/profile', '/verify-email', '/login', '/register', '/forgot-password', '/reset-password'];
+  if (sharedPaths.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        const tabPortal = sessionStorage.getItem(TAB_PORTAL_KEY) as PortalKey | null;
+        if (tabPortal && tabPortal in PORTAL_TOKEN_KEYS) {
+          return tabPortal;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  return 'customer';
+}
+
+export function resolvePortalForRequest(
+  requestPath: string = '',
+  pathname?: string
+): PortalKey {
+  const cleanReq = (requestPath || '').trim();
+  const routePortal = resolvePortalForRoute(pathname);
+
+  if (cleanReq.startsWith('/api/v1/admin') || cleanReq.startsWith('/admin/')) {
+    return 'admin';
+  }
+  // Admin portal also fetches FSSAI license documents from /api/v1/kitchen/license/document/*
+  if (cleanReq.startsWith('/api/v1/kitchen/license/document/') && routePortal === 'admin') {
+    return 'admin';
+  }
+  if (cleanReq.startsWith('/api/v1/kitchen')) {
+    return 'kitchen';
+  }
+  if (cleanReq.startsWith('/api/v1/customer')) {
+    return 'customer';
+  }
+
+  return routePortal;
+}
+
 export function resolveMediaUrl(
   url?: string | null,
   baseUrl: string = API_BASE_URL
@@ -120,93 +203,74 @@ class ApiClient {
   }
 
   /**
-   * Load tokens from storage on initialization, route transitions, or requests.
-   * Checks tab-scoped sessionStorage first to allow concurrent multi-role tabs.
+   * Load tokens from namespaced portal storage (`kitchenverse_token_{customer|kitchen|admin}`).
+   * Keeps sessionStorage tab-scoped overrides so 3 simultaneous portal tabs never log each other out.
    */
-  loadTokens(): void {
+  private readTokenPayload(portal: PortalKey): { access_token?: string; refresh_token?: string; role?: string } | null {
+    const key = PORTAL_TOKEN_KEYS[portal];
+    const legacyRoleKey = `auth_tokens_${PORTAL_ROLE_MAP[portal]}`;
     try {
-      const path = typeof window !== 'undefined' ? window.location.pathname : '';
-      let roleScope: string | null = null;
-      if (path.startsWith('/admin')) {
-        roleScope = 'ADMIN';
-      } else if (path.startsWith('/kitchen-owner') || path === '/kitchen' || path.startsWith('/kitchen/')) {
-        roleScope = 'KITCHEN_OWNER';
-      } else if (
-        path.startsWith('/customer') ||
-        path.startsWith('/orders') ||
-        path.startsWith('/checkout') ||
-        path.startsWith('/cart') ||
-        path.startsWith('/notifications')
-      ) {
-        roleScope = 'CUSTOMER';
+      let raw: string | null = null;
+      if (typeof sessionStorage !== 'undefined') {
+        raw = sessionStorage.getItem(key) || sessionStorage.getItem(legacyRoleKey);
       }
-
-      let stored: string | null = null;
-
-      // 1. Role-scoped tab sessionStorage (dedicated tab for this portal)
-      if (roleScope && typeof sessionStorage !== 'undefined') {
-        stored = sessionStorage.getItem(`auth_tokens_${roleScope}`);
+      if (!raw && typeof localStorage !== 'undefined') {
+        raw = localStorage.getItem(key) || localStorage.getItem(legacyRoleKey);
       }
-
-      // 2. Generic tab sessionStorage
-      if (!stored && typeof sessionStorage !== 'undefined') {
-        stored = sessionStorage.getItem('auth_tokens');
+      // Only migrate generic legacy auth_tokens if its recorded role matches this portal
+      if (!raw && typeof localStorage !== 'undefined') {
+        const legacyGeneric = localStorage.getItem('auth_tokens');
+        if (legacyGeneric) {
+          const parsedLegacy = JSON.parse(legacyGeneric);
+          if (portalFromRole(parsedLegacy?.role) === portal) {
+            raw = legacyGeneric;
+          }
+        }
       }
-
-      // 3. Role-scoped localStorage (persisted for this browser profile)
-      if (!stored && roleScope && typeof localStorage !== 'undefined') {
-        stored = localStorage.getItem(`auth_tokens_${roleScope}`);
-      }
-
-      // 4. Fallback to generic localStorage
-      if (!stored && typeof localStorage !== 'undefined') {
-        stored = localStorage.getItem('auth_tokens');
-      }
-
-      if (stored) {
-        const tokens = JSON.parse(stored);
-        this.accessToken = tokens.access_token || null;
-        this.refreshToken = tokens.refresh_token || null;
-      } else {
-        this.accessToken = null;
-        this.refreshToken = null;
-      }
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.access_token ? parsed : null;
     } catch {
+      return null;
+    }
+  }
+
+  loadTokens(portal: PortalKey = resolvePortalForRoute()): void {
+    const parsed = this.readTokenPayload(portal);
+    if (parsed && parsed.access_token) {
+      this.accessToken = parsed.access_token;
+      this.refreshToken = parsed.refresh_token || null;
+    } else {
       this.accessToken = null;
       this.refreshToken = null;
     }
   }
 
   /**
-   * Store tokens in sessionStorage (per-tab) and localStorage (per-profile).
+   * Store tokens strictly under the matching portal namespace (`kitchenverse_token_{portal}`).
+   * Never overwrites tokens belonging to other portals.
    */
   setTokens(accessToken: string, refreshToken: string, role?: string): void {
     if (!accessToken || accessToken === 'cookie-session' || accessToken === 'null' || accessToken === 'undefined') {
       return;
     }
+    const portal = portalFromRole(role) || resolvePortalForRoute();
+    const key = PORTAL_TOKEN_KEYS[portal];
     this.accessToken = accessToken;
     this.refreshToken = refreshToken;
     const payload = JSON.stringify({
       access_token: accessToken,
       refresh_token: refreshToken,
-      role: role || null,
+      role: role || PORTAL_ROLE_MAP[portal],
     });
 
     try {
       if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem('auth_tokens', payload);
-        if (role) {
-          sessionStorage.setItem(`auth_tokens_${role}`, payload);
-        }
+        sessionStorage.setItem(key, payload);
+        sessionStorage.setItem(TAB_PORTAL_KEY, portal);
       }
       if (typeof localStorage !== 'undefined') {
-        if (role) {
-          localStorage.setItem(`auth_tokens_${role}`, payload);
-        }
-        // Keep generic localStorage updated unless another role owns the active browser context
-        if (!role || role === 'CUSTOMER' || !localStorage.getItem('auth_tokens')) {
-          localStorage.setItem('auth_tokens', payload);
-        }
+        localStorage.setItem(key, payload);
       }
     } catch {
       // Ignore private storage limitations
@@ -214,34 +278,40 @@ class ApiClient {
   }
 
   /**
-   * Clear stored tokens for this tab and role.
+   * Clear stored tokens ONLY for the target portal/role — never touches sibling portal sessions.
    */
-  clearTokens(role?: string): void {
-    this.accessToken = null;
-    this.refreshToken = null;
+  clearTokens(roleOrPortal?: string, requestPath?: string): void {
+    const targetPortal: PortalKey =
+      (roleOrPortal && (roleOrPortal in PORTAL_TOKEN_KEYS ? (roleOrPortal as PortalKey) : portalFromRole(roleOrPortal))) ||
+      (requestPath ? resolvePortalForRequest(requestPath) : resolvePortalForRoute());
+
+    const key = PORTAL_TOKEN_KEYS[targetPortal];
+    const legacyRoleKey = `auth_tokens_${PORTAL_ROLE_MAP[targetPortal]}`;
+
+    if (resolvePortalForRoute() === targetPortal) {
+      this.accessToken = null;
+      this.refreshToken = null;
+    }
+
     try {
       if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(key);
+        sessionStorage.removeItem(legacyRoleKey);
         sessionStorage.removeItem('auth_tokens');
-        if (role) {
-          sessionStorage.removeItem(`auth_tokens_${role}`);
-        }
       }
       if (typeof localStorage !== 'undefined') {
-        if (role) {
-          localStorage.removeItem(`auth_tokens_${role}`);
-          const generic = localStorage.getItem('auth_tokens');
-          if (generic) {
-            try {
-              const parsed = JSON.parse(generic);
-              if (parsed?.role === role) {
-                localStorage.removeItem('auth_tokens');
-              }
-            } catch {
+        localStorage.removeItem(key);
+        localStorage.removeItem(legacyRoleKey);
+        const generic = localStorage.getItem('auth_tokens');
+        if (generic) {
+          try {
+            const parsed = JSON.parse(generic);
+            if (portalFromRole(parsed?.role) === targetPortal) {
               localStorage.removeItem('auth_tokens');
             }
+          } catch {
+            localStorage.removeItem('auth_tokens');
           }
-        } else {
-          localStorage.removeItem('auth_tokens');
         }
       }
     } catch {
@@ -250,31 +320,47 @@ class ApiClient {
   }
 
   /**
-   * Get the current access token, reloading from storage to ensure freshest tab/role context.
+   * Get the stored token for a specific portal without affecting other portals.
+   */
+  getAccessTokenForPortal(portal: PortalKey = resolvePortalForRoute()): string | null {
+    const parsed = this.readTokenPayload(portal);
+    return parsed?.access_token || null;
+  }
+
+  /**
+   * Get the current access token for the active portal route.
    */
   getAccessToken(): string | null {
-    this.loadTokens();
+    const portal = resolvePortalForRoute();
+    this.loadTokens(portal);
     return this.accessToken;
   }
 
   /**
-   * Check if user is authenticated (has a token).
+   * Check if the current portal has an authenticated token.
    */
-  isAuthenticated(): boolean {
-    return !!this.getAccessToken();
+  isAuthenticated(portal: PortalKey = resolvePortalForRoute()): boolean {
+    return !!this.getAccessTokenForPortal(portal);
   }
 
   /**
-   * Build request headers with auth token.
+   * Build request headers with the exact portal token matching the endpoint/route.
    */
-  private getHeaders(includeAuth: boolean = true, isFormData: boolean = false): Record<string, string> {
+  private getHeaders(
+    includeAuth: boolean = true,
+    isFormData: boolean = false,
+    requestPath: string = ''
+  ): Record<string, string> {
     const headers: Record<string, string> = {};
     if (!isFormData) {
       headers['Content-Type'] = 'application/json';
     }
-    const token = this.getAccessToken();
-    if (includeAuth && token && token !== 'cookie-session' && token !== 'null' && token !== 'undefined') {
-      headers['Authorization'] = `Bearer ${token}`;
+    if (includeAuth) {
+      const targetPortal = resolvePortalForRequest(requestPath);
+      const token = this.getAccessTokenForPortal(targetPortal);
+      if (token && token !== 'cookie-session' && token !== 'null' && token !== 'undefined') {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
     }
     return headers;
   }
@@ -282,7 +368,7 @@ class ApiClient {
   /**
    * Handle API response errors.
    */
-  private async handleResponse(response: Response): Promise<any> {
+  private async handleResponse(response: Response, requestPath: string = ''): Promise<any> {
     if (response.ok) {
       // Handle 204 No Content
       if (response.status === 204) {
@@ -319,9 +405,10 @@ class ApiClient {
       errorMessage = errorData.message;
     }
 
-    // Handle 401 - Unauthorized (token expired, invalid credentials)
+    // Handle 401 - Unauthorized: clear ONLY the failing portal's token (never sibling portal sessions)
     if (response.status === 401) {
-      this.clearTokens();
+      const targetPortal = resolvePortalForRequest(requestPath || response.url);
+      this.clearTokens(targetPortal, requestPath);
       const isAuthCheck = response.url.includes('/api/v1/auth/me');
       const authPaths = ['/login', '/register', '/forgot-password', '/reset-password'];
       const path = typeof window !== 'undefined' ? window.location.pathname : '';
@@ -395,7 +482,8 @@ class ApiClient {
    * @param useCache Whether to use/populate the memory cache (default: true)
    */
   async get<T = any>(path: string, includeAuth: boolean = true, useCache: boolean = true): Promise<T> {
-    const cacheKey = `${includeAuth ? 'auth:' : 'noauth:'}${path}`;
+    const portalScope = resolvePortalForRequest(path);
+    const cacheKey = `${portalScope}:${includeAuth ? 'auth:' : 'noauth:'}${path}`;
     const now = Date.now();
 
     // 1. Check TTL cache
@@ -416,10 +504,10 @@ class ApiClient {
       try {
         const response = await fetch(`${this.baseUrl}${path}`, {
           method: 'GET',
-          headers: this.getHeaders(includeAuth),
+          headers: this.getHeaders(includeAuth, false, path),
           credentials: 'include',
         });
-        const data = await this.handleResponse(response);
+        const data = await this.handleResponse(response, path);
 
         // Store in short-lived cache
         if (useCache) {
@@ -450,11 +538,11 @@ class ApiClient {
     try {
       const response = await fetch(`${this.baseUrl}${path}`, {
         method: 'POST',
-        headers: this.getHeaders(includeAuth, isFormData),
+        headers: this.getHeaders(includeAuth, isFormData, path),
         body: isFormData ? body : (body !== undefined ? JSON.stringify(body) : undefined),
         credentials: 'include',
       });
-      return await this.handleResponse(response);
+      return await this.handleResponse(response, path);
     } catch (err: any) {
       if (err instanceof ApiClientError) throw err;
       throw new ApiClientError(0, err.message || 'Cannot connect to server. Please verify backend is running.');
@@ -470,11 +558,11 @@ class ApiClient {
     try {
       const response = await fetch(`${this.baseUrl}${path}`, {
         method: 'PUT',
-        headers: this.getHeaders(includeAuth, isFormData),
+        headers: this.getHeaders(includeAuth, isFormData, path),
         body: isFormData ? body : (body !== undefined ? JSON.stringify(body) : undefined),
         credentials: 'include',
       });
-      return await this.handleResponse(response);
+      return await this.handleResponse(response, path);
     } catch (err: any) {
       if (err instanceof ApiClientError) throw err;
       throw new ApiClientError(0, err.message || 'Cannot connect to server. Please verify backend is running.');
@@ -490,11 +578,11 @@ class ApiClient {
     try {
       const response = await fetch(`${this.baseUrl}${path}`, {
         method: 'PATCH',
-        headers: this.getHeaders(includeAuth, isFormData),
+        headers: this.getHeaders(includeAuth, isFormData, path),
         body: isFormData ? body : (body !== undefined ? JSON.stringify(body) : undefined),
         credentials: 'include',
       });
-      return await this.handleResponse(response);
+      return await this.handleResponse(response, path);
     } catch (err: any) {
       if (err instanceof ApiClientError) throw err;
       throw new ApiClientError(0, err.message || 'Cannot connect to server. Please verify backend is running.');
@@ -511,11 +599,11 @@ class ApiClient {
     try {
       const response = await fetch(`${this.baseUrl}${path}`, {
         method: 'GET',
-        headers: this.getHeaders(includeAuth, true),
+        headers: this.getHeaders(includeAuth, true, path),
         credentials: 'include',
       });
       if (!response.ok) {
-        await this.handleResponse(response);
+        await this.handleResponse(response, path);
       }
       const blob = await response.blob();
       const contentType = response.headers.get('Content-Type') || blob.type || 'application/octet-stream';
@@ -537,10 +625,10 @@ class ApiClient {
     try {
       const response = await fetch(`${this.baseUrl}${path}`, {
         method: 'DELETE',
-        headers: this.getHeaders(includeAuth),
+        headers: this.getHeaders(includeAuth, false, path),
         credentials: 'include',
       });
-      return await this.handleResponse(response);
+      return await this.handleResponse(response, path);
     } catch (err: any) {
       if (err instanceof ApiClientError) throw err;
       throw new ApiClientError(0, err.message || 'Cannot connect to server. Please verify backend is running.');

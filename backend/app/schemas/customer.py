@@ -273,8 +273,10 @@ class PromotionPublic(BaseModel):
     description: Optional[str] = None
     discount_percentage: float
     discount_amount: float
+    max_discount_amount: Optional[float] = None
     minimum_order_amount: float
     is_active: bool
+    end_date: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
 

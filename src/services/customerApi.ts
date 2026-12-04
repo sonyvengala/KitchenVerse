@@ -196,6 +196,19 @@ export interface CancellationRequest {
   reviewed_at?: string | null;
 }
 
+export interface CustomerPromotion {
+  id: string;
+  code: string;
+  title: string;
+  description?: string | null;
+  discount_percentage: number;
+  discount_amount: number;
+  max_discount_amount?: number | null;
+  minimum_order_amount: number;
+  is_active: boolean;
+  end_date?: string | null;
+}
+
 export const customerApi = {
   // Kitchens
   getKitchens: async (params?: {
@@ -301,6 +314,11 @@ export const customerApi = {
   // Notifications
   getNotifications: async (): Promise<CustomerNotification[]> => {
     return apiClient.get('/api/v1/customer/notifications');
+  },
+
+  // Promotions
+  getActivePromotions: async (): Promise<CustomerPromotion[]> => {
+    return apiClient.get('/api/v1/customer/promotions', false);
   },
 
   markNotificationRead: async (id: string): Promise<any> => {

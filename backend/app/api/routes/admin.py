@@ -3457,3 +3457,23 @@ def reject_kitchen_license(
         logger.warning(f"Error publishing license rejection event: {ws_err}")
 
     return {"success": True, "message": "License rejected", "status": "REJECTED"}
+
+
+@router.post("/demo/seed-showcase")
+def trigger_demo_showcase_seed(
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Idempotently populate realistic demo showcase orders, menus, coordinates, and coupons for faculty/recruiter demos."""
+    from backend.scripts.seed_demo_showcase import seed_demo_showcase
+
+    summary = seed_demo_showcase(db)
+    db.add(AuditLog(
+        user_id=admin.id,
+        action="DEMO_SHOWCASE_SEEDED",
+        entity_name="Platform",
+        entity_id="demo_showcase",
+        details_json=json.dumps(summary),
+    ))
+    db.commit()
+    return {"success": True, "summary": summary}
