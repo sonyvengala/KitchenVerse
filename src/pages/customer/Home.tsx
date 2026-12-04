@@ -15,6 +15,7 @@ import { customerApi, Kitchen, MenuItem } from '../../services/customerApi';
 import { useCart } from '../../context/CartContext';
 import { useToast } from '../../context/ToastContext';
 import CustomerLocationPicker, { CustomerLocation } from '../../components/common/CustomerLocationPicker';
+import MenuItemImage from '../../components/common/MenuItemImage';
 import {
   Search,
   Store,
@@ -761,21 +762,11 @@ export default function Home() {
                   <div className="space-y-2.5">
                     {/* Dish Image */}
                     <div className="relative h-36 w-full rounded-2xl overflow-hidden bg-gray-100 flex items-center justify-center">
-                      {imageUrl ? (
-                        <img
-                          src={imageUrl}
-                          alt={dish.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          onError={(e) => {
-                            (e.target as HTMLElement).style.display = 'none';
-                          }}
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center justify-center text-gray-300 gap-1">
-                          <UtensilsCrossed className="w-8 h-8" />
-                          <span className="text-[10px] font-semibold text-gray-400">Authentic Dish</span>
-                        </div>
-                      )}
+                      <MenuItemImage
+                        imageUrl={imageUrl}
+                        alt={dish.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
                     </div>
 
                     <div className="flex items-center justify-between">

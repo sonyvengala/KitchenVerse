@@ -90,6 +90,7 @@ export default function KitchenInventory() {
     notes: '',
   });
   const [wasteError, setWasteError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const fetchData = async () => {
     try {
@@ -177,11 +178,13 @@ export default function KitchenInventory() {
 
   const handleRestockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     if (!restockData.ingredient_id || restockData.quantity <= 0) {
       showToast('Restock quantity must be greater than 0.', 'warning');
       return;
     }
     try {
+      setSubmitting(true);
       const pUnit = restockData.purchase_unit || selectedRestockIngredient?.unit;
       await kitchenApi.restockIngredient({
         ingredient_id: restockData.ingredient_id,
@@ -208,11 +211,14 @@ export default function KitchenInventory() {
       await fetchData();
     } catch (err: any) {
       showToast(err?.detail || 'Failed to record restock.', 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleWasteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     if (!wasteData.ingredient_id || wasteData.quantity <= 0) {
       setWasteError('Waste quantity must be greater than 0.');
       return;
@@ -225,6 +231,7 @@ export default function KitchenInventory() {
     }
 
     try {
+      setSubmitting(true);
       await kitchenApi.recordWaste({
         ingredient_id: wasteData.ingredient_id,
         quantity: Number(wasteData.quantity),
@@ -239,6 +246,8 @@ export default function KitchenInventory() {
       await fetchData();
     } catch (err: any) {
       setWasteError(err?.detail || 'Failed to record waste.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -824,9 +833,10 @@ export default function KitchenInventory() {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-[#166534] text-white rounded-xl text-xs font-bold hover:bg-emerald-800 transition-colors shadow-xs"
+                disabled={submitting}
+                className="px-5 py-2.5 bg-[#166534] text-white rounded-xl text-xs font-bold hover:bg-emerald-800 transition-colors shadow-xs disabled:opacity-60"
               >
-                Confirm Restock
+                {submitting ? 'Submitting...' : 'Confirm Restock'}
               </button>
             </div>
           </form>
@@ -946,9 +956,10 @@ export default function KitchenInventory() {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-rose-600 text-white rounded-xl text-xs font-bold hover:bg-rose-700 transition-colors shadow-xs"
+                disabled={submitting}
+                className="px-5 py-2.5 bg-rose-600 text-white rounded-xl text-xs font-bold hover:bg-rose-700 transition-colors shadow-xs disabled:opacity-60"
               >
-                Confirm Waste
+                {submitting ? 'Recording...' : 'Confirm Waste'}
               </button>
             </div>
           </form>

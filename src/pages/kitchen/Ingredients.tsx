@@ -97,6 +97,7 @@ export default function KitchenIngredients() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setModalError(null);
     const trimmedName = formData.name.trim();
     if (trimmedName.length < 2) {

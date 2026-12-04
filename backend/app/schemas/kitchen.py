@@ -6,7 +6,7 @@ Restocking recommendations, Waste records, and Kitchen settings.
 """
 from datetime import datetime
 from typing import List, Optional, Union, Dict, Any
-from pydantic import BaseModel, Field, ConfigDict, model_validator
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 from backend.app.models.enums import (
     OrderStatus,
     PaymentStatus,
@@ -32,6 +32,18 @@ class KitchenDashboardStats(BaseModel):
     unread_notifications_count: int
 
 
+def _normalize_menu_image_url(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    lower = cleaned.lower()
+    if lower.startswith(("http://", "https://", "/uploads/")):
+        return cleaned
+    raise ValueError("Image URL must start with http://, https://, or /uploads/.")
+
+
 # 2. Menu Item Schemas
 class MenuItemCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=150)
@@ -44,6 +56,11 @@ class MenuItemCreate(BaseModel):
     is_veg: bool = False
     image_url: Optional[str] = None
 
+    @field_validator("image_url")
+    @classmethod
+    def validate_image_url(cls, value: Optional[str]) -> Optional[str]:
+        return _normalize_menu_image_url(value)
+
 
 class MenuItemUpdate(BaseModel):
     name: Optional[str] = None
@@ -55,6 +72,11 @@ class MenuItemUpdate(BaseModel):
     is_available: Optional[bool] = None
     is_veg: Optional[bool] = None
     image_url: Optional[str] = None
+
+    @field_validator("image_url")
+    @classmethod
+    def validate_image_url(cls, value: Optional[str]) -> Optional[str]:
+        return _normalize_menu_image_url(value)
 
 
 class RecipeIngredientItem(BaseModel):

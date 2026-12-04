@@ -1008,6 +1008,7 @@ def stream_kitchen_license_document(
             path=doc.file_path,
             media_type=doc.mime_type,
             filename=doc.original_filename,
+            content_disposition_type="inline",
         )
 
     from backend.app.services.asset_service import get_stored_asset
@@ -1027,4 +1028,7 @@ def stream_kitchen_license_document(
             headers={"Content-Disposition": f'inline; filename="{safe_name}"'},
         )
 
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document file missing on disk.")
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="License document file is no longer available in storage. Please ask the kitchen owner to re-upload the certificate.",
+    )

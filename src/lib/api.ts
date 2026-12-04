@@ -33,6 +33,22 @@ export function resolveApiBaseUrl(
 
 const API_BASE_URL = resolveApiBaseUrl();
 
+export function resolveMediaUrl(
+  url?: string | null,
+  baseUrl: string = API_BASE_URL
+): string | null {
+  if (!url || !url.trim()) return null;
+  const trimmed = url.trim();
+  if (/^(https?:|blob:|data:)/i.test(trimmed)) {
+    return trimmed;
+  }
+  const cleanBase = (baseUrl || '').replace(/\/+$/, '');
+  if (trimmed.startsWith('/')) {
+    return cleanBase ? `${cleanBase}${trimmed}` : trimmed;
+  }
+  return cleanBase ? `${cleanBase}/${trimmed}` : `/${trimmed}`;
+}
+
 class ApiClientError extends Error {
   status: number;
   detail: string;

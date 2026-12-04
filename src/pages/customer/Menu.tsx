@@ -8,6 +8,7 @@ import React, { useState, useEffect } from 'react';
 import { useLocation, Link } from 'react-router-dom';
 import { customerApi, MenuItem } from '../../services/customerApi';
 import { useCart } from '../../context/CartContext';
+import MenuItemImage from '../../components/common/MenuItemImage';
 import {
   Search,
   Filter,
@@ -226,21 +227,11 @@ export default function Menu() {
                   <div className="space-y-2.5">
                     {/* Dish Image Thumbnail */}
                     <div className="relative h-36 w-full rounded-xl overflow-hidden bg-gray-100 flex items-center justify-center">
-                      {imageUrl ? (
-                        <img
-                          src={imageUrl}
-                          alt={dish.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          onError={(e) => {
-                            (e.target as HTMLElement).style.display = 'none';
-                          }}
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center justify-center text-gray-300 gap-1">
-                          <UtensilsCrossed className="w-8 h-8" />
-                          <span className="text-[10px] font-semibold text-gray-400">Authentic Dish</span>
-                        </div>
-                      )}
+                      <MenuItemImage
+                        imageUrl={imageUrl}
+                        alt={dish.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
                     </div>
 
                     <div className="flex items-center justify-between">

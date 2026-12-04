@@ -350,3 +350,159 @@ def test_demand_center_nominatim_geocoding_fallback(
     assert order.delivery_latitude == 17.9921
     assert order.delivery_longitude == 79.5419
     _GEOCODE_CACHE.clear()
+
+
+def test_license_document_exposes_content_disposition_via_cors(client: TestClient, db_session: Session):
+    """Cross-origin license document fetches expose Content-Disposition so filenames resolve accurately."""
+    owner = _make_user(db_session, "cors_lic_owner@test.com", UserRole.KITCHEN_OWNER, "CORS License Owner")
+    _make_kitchen(db_session, owner, "CORS License Kitchen")
+    db_session.commit()
+
+    token = _login(client, owner.email)
+    doc_b64 = "data:application/pdf;base64," + base64.b64encode(PDF_BYTES).decode("ascii")
+    submit_resp = client.post(
+        "/api/v1/kitchen/license/submit",
+        json={
+            "license_number": "13624011000888",
+            "business_name": "CORS License Kitchen",
+            "expiry_date": "2029-12-31",
+            "document_base64": doc_b64,
+            "filename": "kitchen_fssai.pdf",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert submit_resp.status_code in (200, 201), submit_resp.text
+    doc_id = submit_resp.json()["documents"][0]["id"]
+
+    resp = client.get(
+        f"/api/v1/kitchen/license/document/{doc_id}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Origin": "https://kitchen-verse-pi.vercel.app",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert "content-disposition" in resp.headers
+    assert "kitchen_fssai.pdf" in resp.headers["content-disposition"]
+    expose = resp.headers.get("access-control-expose-headers", "").lower()
+    assert "content-disposition" in expose
+
+
+def test_menu_item_external_image_url_create_update_and_clear(client: TestClient, db_session: Session):
+    """Kitchen owners can paste external http(s) URLs on create/edit, clear them, and unsafe schemes fail validation."""
+    owner = _make_user(db_session, "menu_url_owner@test.com", UserRole.KITCHEN_OWNER, "Menu URL Owner")
+    _make_kitchen(db_session, owner, "Menu URL Kitchen")
+    db_session.commit()
+
+    token = _login(client, owner.email)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 1. Create with pasted HTTPS URL
+    ext_url_1 = "https://images.example.com/dishes/hyderabadi-biryani.jpg"
+    create_resp = client.post(
+        "/api/v1/kitchen/menu",
+        json={
+            "name": "Hyderabadi Dum Biryani",
+            "category": "Biryani",
+            "cuisine": "Indian",
+            "price": 260.0,
+            "is_veg": False,
+            "is_available": True,
+            "image_url": ext_url_1,
+        },
+        headers=headers,
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    created = create_resp.json()
+    item_id = created["id"]
+    assert created["image_url"] == ext_url_1
+    assert created["manual_image_url"] == ext_url_1
+
+    # 2. Update with a second pasted HTTPS URL (must not keep stale manual_image_url)
+    ext_url_2 = "https://cdn.example.org/biryani-v2.webp"
+    upd_resp = client.put(
+        f"/api/v1/kitchen/menu/{item_id}",
+        json={"image_url": f"  {ext_url_2}  "},
+        headers=headers,
+    )
+    assert upd_resp.status_code == 200, upd_resp.text
+    updated = upd_resp.json()
+    assert updated["image_url"] == ext_url_2
+    assert updated["manual_image_url"] == ext_url_2
+
+    # 3. Customer menu endpoint sees the external URL cleanly
+    cust_resp = client.get("/api/v1/customer/menu")
+    assert cust_resp.status_code == 200
+    found = next((d for d in cust_resp.json() if d["id"] == item_id), None)
+    assert found is not None
+    assert found["image_url"] == ext_url_2
+
+    # 4. Clearing image_url removes both image_url and manual_image_url
+    clear_resp = client.put(
+        f"/api/v1/kitchen/menu/{item_id}",
+        json={"image_url": ""},
+        headers=headers,
+    )
+    assert clear_resp.status_code == 200, clear_resp.text
+    cleared = clear_resp.json()
+    assert cleared["image_url"] is None
+    assert cleared["manual_image_url"] is None
+
+    # 5. Unsafe URL scheme rejected
+    bad_resp = client.post(
+        "/api/v1/kitchen/menu",
+        json={
+            "name": "Invalid Image Dish",
+            "category": "Snacks",
+            "cuisine": "Indian",
+            "price": 99.0,
+            "image_url": "javascript:alert(1)",
+        },
+        headers=headers,
+    )
+    assert bad_resp.status_code == 422, bad_resp.text
+
+
+def test_ingredient_restock_updates_existing_row_without_duplication(client: TestClient, db_session: Session):
+    """Restocking adds quantity to the existing ingredient row and creates a ledger entry without duplicating rows."""
+    owner = _make_user(db_session, "restock_uniq@test.com", UserRole.KITCHEN_OWNER, "Restock Owner")
+    _make_kitchen(db_session, owner, "Restock Kitchen")
+    db_session.commit()
+
+    token = _login(client, owner.email)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    create_resp = client.post(
+        "/api/v1/kitchen/ingredients",
+        json={
+            "name": "Green Cardamom",
+            "unit": "kg",
+            "initial_stock": 2.5,
+            "minimum_stock_threshold": 0.5,
+            "reorder_quantity": 2.0,
+        },
+        headers=headers,
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    ing_id = create_resp.json()["id"]
+
+    restock_resp = client.post(
+        "/api/v1/kitchen/inventory/restock",
+        json={
+            "ingredient_id": ing_id,
+            "quantity": 3.5,
+            "movement_type": "PURCHASE",
+            "supplier_name": "Spice Bazaar",
+            "total_price": 1400.0,
+        },
+        headers=headers,
+    )
+    assert restock_resp.status_code == 200, restock_resp.text
+    assert restock_resp.json()["id"] == ing_id
+    assert restock_resp.json()["current_stock"] == 6.0
+
+    list_resp = client.get("/api/v1/kitchen/ingredients", headers=headers)
+    assert list_resp.status_code == 200
+    matching = [i for i in list_resp.json() if i["name"] == "Green Cardamom"]
+    assert len(matching) == 1
+    assert matching[0]["current_stock"] == 6.0

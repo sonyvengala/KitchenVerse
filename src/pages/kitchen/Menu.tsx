@@ -10,6 +10,7 @@ import kitchenApi, {
   MenuItemCreateInput,
 } from '../../services/kitchenApi';
 import { useToast } from '../../context/ToastContext';
+import MenuItemImage from '../../components/common/MenuItemImage';
 import {
   UtensilsCrossed,
   Plus,
@@ -45,6 +46,9 @@ export default function KitchenMenu() {
   // Item Create/Edit Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<MenuItemWithRecipe | null>(null);
+  const [savingItem, setSavingItem] = useState(false);
+  const [modalImageFile, setModalImageFile] = useState<File | null>(null);
+  const [modalImagePreview, setModalImagePreview] = useState<string | null>(null);
   const [formData, setFormData] = useState<MenuItemCreateInput>({
     name: '',
     category: 'Rice Bowl',
@@ -53,6 +57,7 @@ export default function KitchenMenu() {
     is_available: true,
     is_veg: true,
     description: '',
+    image_url: '',
   });
 
   // Recipe Linking & Management Modal
@@ -85,8 +90,20 @@ export default function KitchenMenu() {
     fetchData();
   }, []);
 
+  const closeItemModal = () => {
+    if (modalImagePreview) {
+      URL.revokeObjectURL(modalImagePreview);
+    }
+    setModalImageFile(null);
+    setModalImagePreview(null);
+    setIsModalOpen(false);
+  };
+
   const handleOpenCreate = () => {
     setEditingItem(null);
+    if (modalImagePreview) URL.revokeObjectURL(modalImagePreview);
+    setModalImageFile(null);
+    setModalImagePreview(null);
     setFormData({
       name: '',
       category: 'Rice Bowl',
@@ -95,12 +112,16 @@ export default function KitchenMenu() {
       is_available: true,
       is_veg: true,
       description: '',
+      image_url: '',
     });
     setIsModalOpen(true);
   };
 
   const handleOpenEdit = (item: MenuItemWithRecipe) => {
     setEditingItem(item);
+    if (modalImagePreview) URL.revokeObjectURL(modalImagePreview);
+    setModalImageFile(null);
+    setModalImagePreview(null);
     setFormData({
       name: item.name,
       category: item.category,
@@ -109,23 +130,77 @@ export default function KitchenMenu() {
       is_available: item.is_available,
       is_veg: item.is_veg,
       description: item.description || '',
+      image_url: item.manual_image_url || item.image_url || '',
     });
     setIsModalOpen(true);
   };
 
+  const handleModalFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) {
+      setModalImageFile(null);
+      if (modalImagePreview) URL.revokeObjectURL(modalImagePreview);
+      setModalImagePreview(null);
+      return;
+    }
+    const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
+    if (!['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
+      showToast('Invalid file type. Allowed formats are PNG, JPG, JPEG, and WEBP.', 'warning');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('File size exceeds the 5 MB limit.', 'warning');
+      return;
+    }
+    if (modalImagePreview) URL.revokeObjectURL(modalImagePreview);
+    setModalImageFile(file);
+    setModalImagePreview(URL.createObjectURL(file));
+  };
+
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingItem) return;
+
+    const trimmedImg = (formData.image_url || '').trim();
+    if (trimmedImg && !/^(https?:\/\/|\/uploads\/)/i.test(trimmedImg)) {
+      showToast('Image URL must start with http://, https://, or /uploads/.', 'warning');
+      return;
+    }
+
     try {
+      setSavingItem(true);
+      const payload: MenuItemCreateInput = {
+        ...formData,
+        name: formData.name.trim(),
+        category: formData.category.trim(),
+        cuisine: formData.cuisine.trim(),
+        description: formData.description?.trim() || '',
+        image_url: modalImageFile ? (editingItem?.image_url ?? null) : (trimmedImg || null),
+      };
+
+      let savedItem: MenuItemWithRecipe;
       if (editingItem) {
-        const updated = await kitchenApi.updateMenuItem(editingItem.id, formData);
-        setMenuItems(menuItems.map((m) => (m.id === updated.id ? updated : m)));
+        savedItem = await kitchenApi.updateMenuItem(editingItem.id, payload);
       } else {
-        const created = await kitchenApi.createMenuItem(formData);
-        setMenuItems([...menuItems, created]);
+        savedItem = await kitchenApi.createMenuItem(payload);
       }
-      setIsModalOpen(false);
+
+      if (modalImageFile) {
+        savedItem = await kitchenApi.uploadMenuItemImageFile(savedItem.id, modalImageFile);
+      }
+
+      if (editingItem) {
+        setMenuItems((prev) => prev.map((m) => (m.id === savedItem.id ? savedItem : m)));
+        showToast(`Menu item '${savedItem.name}' updated.`, 'success');
+      } else {
+        setMenuItems((prev) => [...prev, savedItem]);
+        showToast(`Menu item '${savedItem.name}' created.`, 'success');
+      }
+      closeItemModal();
     } catch (err: any) {
       showToast(err?.detail || 'Failed to save menu item.', 'error');
+    } finally {
+      setSavingItem(false);
     }
   };
 
@@ -383,21 +458,13 @@ export default function KitchenMenu() {
 
                   return (
                     <div className="relative w-full h-44 mb-3 rounded-xl overflow-hidden bg-gray-100 flex items-center justify-center border border-gray-200/80 group">
-                      {displayImage ? (
-                        <img
-                          src={displayImage}
-                          alt={item.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          onError={(e) => {
-                            (e.target as HTMLElement).style.display = 'none';
-                          }}
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center justify-center text-gray-400 p-4 text-center">
-                          <UtensilsCrossed className="w-9 h-9 mb-1.5 text-gray-300" />
-                          <span className="text-[11px] font-medium text-gray-400">No photo uploaded</span>
-                        </div>
-                      )}
+                      <MenuItemImage
+                        imageUrl={displayImage}
+                        alt={item.name}
+                        fallbackLabel="No photo uploaded"
+                        iconClassName="w-9 h-9"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
                     </div>
                   );
                 })()}
@@ -579,7 +646,7 @@ export default function KitchenMenu() {
               </h3>
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
+                onClick={closeItemModal}
                 className="text-gray-400 hover:text-gray-600"
               >
                 <X className="w-5 h-5" />
@@ -648,6 +715,63 @@ export default function KitchenMenu() {
               />
             </div>
 
+            {/* Dish Image URL or File Upload with Live Preview */}
+            <div className="space-y-3 p-3.5 bg-gray-50/80 border border-gray-200 rounded-xl">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-bold uppercase text-gray-500">
+                  Dish Image <span className="text-gray-400 font-normal lowercase">(paste URL or upload file)</span>
+                </label>
+                {(formData.image_url || modalImageFile) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (modalImagePreview) URL.revokeObjectURL(modalImagePreview);
+                      setModalImageFile(null);
+                      setModalImagePreview(null);
+                      setFormData({ ...formData, image_url: '' });
+                    }}
+                    className="text-[11px] font-semibold text-red-600 hover:text-red-700"
+                  >
+                    Clear Image
+                  </button>
+                )}
+              </div>
+
+              <input
+                type="url"
+                value={formData.image_url || ''}
+                disabled={savingItem}
+                onChange={(e) => {
+                  if (modalImagePreview) URL.revokeObjectURL(modalImagePreview);
+                  setModalImageFile(null);
+                  setModalImagePreview(null);
+                  setFormData({ ...formData, image_url: e.target.value });
+                }}
+                placeholder="https://example.com/biryani.jpg"
+                className="w-full px-3 py-2 bg-white border border-gray-300 rounded-xl text-xs focus:outline-hidden focus:ring-2 focus:ring-[#166534]"
+              />
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/jpg,image/webp"
+                  disabled={savingItem}
+                  onChange={handleModalFileSelect}
+                  className="w-full text-xs text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-[#166534] file:text-white hover:file:bg-[#14532d] cursor-pointer"
+                />
+              </div>
+
+              {(modalImagePreview || (formData.image_url && formData.image_url.trim())) && (
+                <div className="relative w-full h-36 rounded-xl overflow-hidden bg-gray-200 border border-gray-200 flex items-center justify-center">
+                  <MenuItemImage
+                    imageUrl={modalImagePreview || formData.image_url}
+                    alt={formData.name || 'Dish Preview'}
+                    fallbackLabel="No image selected"
+                  />
+                </div>
+              )}
+            </div>
+
             <div className="flex items-center space-x-6 pt-2">
               <label className="flex items-center space-x-2 cursor-pointer text-sm font-semibold text-gray-700">
                 <input
@@ -673,16 +797,17 @@ export default function KitchenMenu() {
             <div className="flex items-center justify-end space-x-3 pt-4 border-t border-gray-100">
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
+                onClick={closeItemModal}
                 className="px-4 py-2 border border-gray-200 text-gray-600 rounded-xl text-sm font-semibold hover:bg-gray-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-[#166534] text-white rounded-xl text-sm font-bold hover:bg-emerald-800 transition-colors"
+                disabled={savingItem}
+                className="px-5 py-2 bg-[#166534] text-white rounded-xl text-sm font-bold hover:bg-emerald-800 transition-colors disabled:opacity-60"
               >
-                Save Menu Item
+                {savingItem ? 'Saving...' : 'Save Menu Item'}
               </button>
             </div>
           </form>
@@ -1040,6 +1165,7 @@ export default function KitchenMenu() {
                       <img
                         src={uploadImageUrl.trim()}
                         alt="URL Preview"
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                         onLoad={() => setUrlPreviewValid(true)}
                         onError={() => setUrlPreviewValid(false)}

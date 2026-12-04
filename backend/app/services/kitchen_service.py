@@ -500,10 +500,14 @@ class KitchenService:
     @staticmethod
     def create_menu_item(db: Session, user: User, req: MenuItemCreate) -> MenuItem:
         kitchen = KitchenService._get_kitchen_profile(db, user)
+        clean_image_url = req.image_url.strip() if req.image_url and req.image_url.strip() else None
         item = MenuItem(
             kitchen_id=kitchen.id, meal_id=req.meal_id, name=req.name,
             description=req.description, category=req.category, cuisine=req.cuisine,
-            price=req.price, is_available=req.is_available, is_veg=req.is_veg, image_url=req.image_url,
+            price=req.price, is_available=req.is_available, is_veg=req.is_veg,
+            image_url=clean_image_url,
+            manual_image_url=clean_image_url,
+            image_source="MANUAL",
         )
         db.add(item)
         db.commit()
@@ -516,8 +520,15 @@ class KitchenService:
         item = db.query(MenuItem).filter(MenuItem.id == item_id, MenuItem.kitchen_id == kitchen.id).first()
         if not item:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Menu item not found.")
-        for field, value in req.model_dump(exclude_unset=True).items():
-            setattr(item, field, value)
+        update_payload = req.model_dump(exclude_unset=True)
+        for field, value in update_payload.items():
+            if field == "image_url":
+                clean_url = value.strip() if isinstance(value, str) and value.strip() else None
+                item.image_url = clean_url
+                item.manual_image_url = clean_url
+                item.image_source = "MANUAL"
+            else:
+                setattr(item, field, value)
         item.updated_at = _utc_now()
         db.commit()
         db.refresh(item)

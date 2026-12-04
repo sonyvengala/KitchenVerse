@@ -92,7 +92,7 @@ export interface MenuItemCreateInput {
   is_available?: boolean;
   is_veg?: boolean;
   meal_id?: number;
-  image_url?: string;
+  image_url?: string | null;
 }
 
 export interface MenuItemUpdateInput {
@@ -103,7 +103,7 @@ export interface MenuItemUpdateInput {
   price?: number;
   is_available?: boolean;
   is_veg?: boolean;
-  image_url?: string;
+  image_url?: string | null;
 }
 
 export interface Ingredient {
